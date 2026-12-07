@@ -1,3 +1,5 @@
+export type TriStateFlag = 'sim' | 'nao' | null;
+
 export interface FleetItem {
   id: string;
   prefixo: string;
@@ -46,38 +48,22 @@ export interface ShiftReportForm {
   id?: string;
   numeroRegistro?: number;
   periodo: string;
-  turno?: string;
-  horarioTurno?: string;
-  supervisao?: string;
-  editorLt?: string;
-  editor?: string;
+  turno: string;
+  horarioTurno: string;
+  supervisao: string;
+  editorLt: string;
+  editor: string;
   dataTurno: string;
-  seniores: string;
-  ausencia?: 'sim' | 'nao' | null;
-  ausencias?: AbsenceItem[];
-  efetivo?: string;
-  tevePts?: 'sim' | 'nao' | null;
-  ptsLista?: WorkPermitItem[];
-  ptsEmitidas: string;
-  vazamentoJet?: 'sim' | 'nao' | null;
-  vazamentosLista?: JetLeakItem[];
-  vazamentoLocal?: string;
-  vazamentoExemplo?: string;
-  vazamentoFrota?: string;
-  vazamentoOperador?: string;
-  vazamentoUsoMantas?: 'sim' | 'nao' | null;
-  vazamentoQtdMantas?: string;
-  vazamentoHoraFato?: string;
-  teveVazamento: boolean;
-  detalheVazamento: string;
-  usouMantas: boolean;
-  detalheMantas: string;
-  ocorrenciaTurno: string;
+  ausencia: TriStateFlag;
+  ausencias: AbsenceItem[];
+  tevePts: TriStateFlag;
+  ptsLista: WorkPermitItem[];
+  vazamentoJet: TriStateFlag;
+  vazamentosLista: JetLeakItem[];
   frotasForaServico: FleetItem[];
   frotasHibernacao: FleetItem[];
   frotasLiberadas: FleetItem[];
   observacoesExtra: string;
-  liderServico: string;
 }
 
 export interface ShiftReportDBRow {
@@ -85,40 +71,19 @@ export interface ShiftReportDBRow {
   numero_registro?: number;
   created_at: string;
   updated_at: string;
-  periodo: string;
   data_turno: string;
-  seniores: string;
-  pts_emitidas: string;
-  teve_vazamento: boolean;
-  detalhe_vazamento: string;
-  usou_mantas: boolean;
-  detalhe_mantas: string;
-  ocorrencia_turno: string;
+  periodo: string;
+  supervisao: string;
+  editor_lt: string;
+  editor: string;
+  ausencia: TriStateFlag;
+  ausencias: AbsenceItem[];
+  teve_pts: TriStateFlag;
+  pts_lista: WorkPermitItem[];
+  vazamento_jet: TriStateFlag;
+  vazamentos_lista: JetLeakItem[];
   frotas_fora_servico: FleetItem[];
   frotas_hibernacao: FleetItem[];
-  frotas_liberadas?: FleetItem[];
+  frotas_liberadas: FleetItem[];
   observacoes_extra: string;
-  lider_servico: string;
-}
-
-export interface UserProfile {
-  id?: string;
-  nome: string;
-  sobrenome: string;
-  nomeGuerra: string;
-  email: string;
-  funcao: string;
-  avatarUrl: string;
-}
-
-export interface UserProfileDBRow {
-  id: string;
-  created_at: string;
-  updated_at: string;
-  nome: string;
-  sobrenome: string;
-  nome_guerra: string;
-  email: string;
-  funcao: string;
-  avatar_url: string;
 }

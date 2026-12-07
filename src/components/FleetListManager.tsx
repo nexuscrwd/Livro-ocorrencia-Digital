@@ -17,18 +17,14 @@ interface FleetListManagerProps {
   badgeColor: 'amber' | 'sky' | 'emerald';
   items: FleetItem[];
   onChange: (updated: FleetItem[]) => void;
-  defaultReason?: string;
-  quickReasons?: string[];
   reasonOptions?: string[];
   prefixPlaceholder?: string;
   prefixMask?: 'srv-1234';
   reasonLabel?: string;
-  reasonPlaceholder?: string;
   descriptionLabel?: string;
   descriptionPlaceholder?: string;
   descriptionMaxLength?: number;
   showObservations?: boolean;
-  showRegistrationTime?: boolean;
   useDateRange?: boolean;
   formId?: string;
 }
@@ -38,18 +34,14 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
   badgeColor,
   items,
   onChange,
-  defaultReason = '',
-  quickReasons = [],
   reasonOptions = [],
   prefixPlaceholder = 'Ex: 2131',
   prefixMask,
   reasonLabel = 'Motivo',
-  reasonPlaceholder = 'Motivo / Status...',
   descriptionLabel = 'Descrição',
   descriptionPlaceholder = 'Descreva o problema ou detalhe...',
   descriptionMaxLength,
   showObservations = false,
-  showRegistrationTime = false,
   useDateRange = false,
   formId,
 }) => {
@@ -57,7 +49,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
   const resolvedFormId = formId ?? generatedFormId;
   const [prefixo, setPrefixo] = useState('');
   const [horaRegistro, setHoraRegistro] = useState('');
-  const [motivo, setMotivo] = useState(defaultReason);
+  const [motivo, setMotivo] = useState('');
   const [dataInicial, setDataInicial] = useState('');
   const [dataFim, setDataFim] = useState('');
   const [descricao, setDescricao] = useState('');
@@ -141,9 +133,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
         motivo: buildDateRangeSummary(dataInicial, dataFim),
         dataInicial: dataInicial.trim(),
         ...(dataFim.trim() ? { dataFim: dataFim.trim() } : {}),
-        ...(showRegistrationTime && descricao.trim()
-          ? { descricao: descricao.trim() }
-          : {}),
+        ...(descricao.trim() ? { descricao: descricao.trim() } : {}),
         ...(showObservations && observacoes.trim()
           ? { observacoes: observacoes.trim() }
           : {}),
@@ -160,7 +150,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
       return;
     }
 
-    const cleanReason = (motivo.trim() || defaultReason).trim();
+    const cleanReason = motivo.trim();
     if (!cleanPrefix || !cleanReason) return;
 
     const formattedMotivo =
@@ -174,21 +164,17 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
       id: crypto.randomUUID(),
       prefixo: cleanPrefix,
       motivo: formattedMotivo,
-      ...(showRegistrationTime && descricao.trim()
-        ? { descricao: descricao.trim() }
-        : {}),
+      ...(descricao.trim() ? { descricao: descricao.trim() } : {}),
       ...(showObservations && observacoes.trim()
         ? { observacoes: observacoes.trim() }
         : {}),
-      ...(showRegistrationTime && horaRegistro.trim()
-        ? { horaRegistro: horaRegistro.trim() }
-        : {}),
+      ...(horaRegistro.trim() ? { horaRegistro: horaRegistro.trim() } : {}),
     };
 
     onChange([...items, newItem]);
     setPrefixo('');
     setHoraRegistro('');
-    setMotivo(defaultReason);
+    setMotivo('');
     setDescricao('');
     setObservacoes('');
     setShowAddForm(false);
@@ -222,7 +208,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                 motivo: buildDateRangeSummary(editDataInicial, editDataFim),
                 dataInicial: editDataInicial.trim(),
                 dataFim: editDataFim.trim() || undefined,
-                descricao: showRegistrationTime ? editDescricao.trim() : item.descricao,
+                descricao: editDescricao.trim(),
                 observacoes: showObservations ? editObservacoes.trim() || undefined : item.observacoes,
                 horaRegistro: undefined,
               }
@@ -248,9 +234,9 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
               ...item,
               prefixo: editPrefixo.trim(),
               motivo: formattedReason,
-              descricao: showRegistrationTime ? editDescricao.trim() : item.descricao,
+              descricao: editDescricao.trim(),
               observacoes: showObservations ? editObservacoes.trim() || undefined : item.observacoes,
-              horaRegistro: showRegistrationTime ? editHoraRegistro.trim() : item.horaRegistro,
+              horaRegistro: editHoraRegistro.trim(),
             }
           : item
       )
@@ -281,8 +267,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
         </span>
       </div>
 
-      {items.length > 0 &&
-        (showRegistrationTime ? (
+      {items.length > 0 && (
         <div className="rounded-xl bg-white overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead className="bg-slate-50">
@@ -625,81 +610,9 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
             </tbody>
           </table>
         </div>
-      ) : (
-        <ul className="space-y-1.5">
-          {items.map((item) => (
-            <li
-              key={item.id}
-              className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm"
-            >
-              {editingId === item.id ? (
-                <div className="flex-1 flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    value={editPrefixo}
-                    onChange={(e) => setEditPrefixo(e.target.value)}
-                    className="w-full sm:w-24 px-2 py-1 text-xs font-bold border border-slate-300 rounded bg-white"
-                  />
-                  <input
-                    type="text"
-                    value={editMotivo}
-                    onChange={(e) => setEditMotivo(e.target.value)}
-                    className="flex-1 px-2 py-1 text-xs border border-slate-300 rounded bg-white"
-                  />
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => saveEdit(item.id)}
-                      className="p-1 text-emerald-700 hover:bg-emerald-100 rounded cursor-pointer"
-                      title="Salvar edição"
-                    >
-                      <Check className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      className="p-1 text-slate-500 hover:bg-slate-200 rounded cursor-pointer"
-                      title="Cancelar"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-mono-report font-bold text-slate-900">
-                      {item.prefixo}:
-                    </span>
-                    <span className="text-slate-700">{item.motivo}</span>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => startEdit(item)}
-                      className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-slate-200/70 rounded transition cursor-pointer"
-                      title="Editar"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRemove(item.id)}
-                      className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded transition cursor-pointer"
-                      title="Remover"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      ))}
+      )}
 
-      {showRegistrationTime ? (
-        showAddForm ? (
+      {showAddForm ? (
         <form
           id={resolvedFormId}
           onSubmit={handleAdd}
@@ -798,7 +711,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                     type="text"
                     value={motivo}
                     onChange={(e) => setMotivo(e.target.value)}
-                    placeholder={reasonPlaceholder}
+                    placeholder={reasonLabel}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 )}
@@ -949,7 +862,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                   disabled={
                     useDateRange
                       ? !prefixo.trim() || !dataInicial.trim() || formPeriod.isInvalid
-                      : !prefixo.trim() || !(motivo.trim() || defaultReason.trim())
+                      : !prefixo.trim() || !motivo.trim()
                   }
                   className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition cursor-pointer whitespace-nowrap"
                 >
@@ -962,7 +875,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                     setShowAddForm(false);
                     setPrefixo('');
                     setHoraRegistro('');
-                    setMotivo(defaultReason);
+                    setMotivo('');
                     setDataInicial('');
                     setDataFim('');
                     setDescricao('');
@@ -978,59 +891,17 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
             </div>
           </div>
         </form>
-        ) : (
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowAddForm(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Adicionar
-            </button>
-          </div>
-        )
       ) : (
-        <form onSubmit={handleAdd} className="pt-1 space-y-2">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              value={prefixo}
-              onChange={(e) => setPrefixo(e.target.value)}
-              placeholder={prefixPlaceholder}
-              className="w-full sm:w-28 px-3 py-2 text-sm font-mono-report font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-            <input
-              type="text"
-              value={motivo}
-              onChange={(e) => setMotivo(e.target.value)}
-              placeholder={reasonPlaceholder}
-              className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium rounded-lg transition cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              Adicionar
-            </button>
-          </div>
-
-          {quickReasons.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {quickReasons.map((reason) => (
-                <button
-                  key={reason}
-                  type="button"
-                  onClick={() => setMotivo(reason)}
-                  className="text-[11px] px-2 py-0.5 rounded bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-800 border border-slate-200 transition cursor-pointer"
-                >
-                  + {reason}
-                </button>
-              ))}
-            </div>
-          )}
-        </form>
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowAddForm(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Adicionar
+          </button>
+        </div>
       )}
     </div>
   );

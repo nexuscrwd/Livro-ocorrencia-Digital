@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   MessageCircle,
   Check,
@@ -30,18 +30,12 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react';
-import {
-  ShiftReportDBRow,
-  ShiftReportForm,
-  UserProfile,
-  UserProfileDBRow,
-} from './types/report';
+import { ShiftReportDBRow, ShiftReportForm } from './types/report';
 import {
   SHIFT_OPTIONS,
   detectCurrentShift,
   getTodayISO,
   formatDateBR,
-  formatJetLeakDetails,
   parseShiftPeriod,
   composeShiftPeriod,
 } from './utils/formatReport';
@@ -61,7 +55,7 @@ import {
   warmReportPdfAssets,
 } from './utils/generateReportPdf';
 
-const INITIAL_FORM = (defaultLeader = '', defaultSeniores = ''): ShiftReportForm => {
+const INITIAL_FORM = (): ShiftReportForm => {
   const defaultPeriodo = detectCurrentShift();
   const parsed = parseShiftPeriod(defaultPeriodo);
   return {
@@ -72,54 +66,18 @@ const INITIAL_FORM = (defaultLeader = '', defaultSeniores = ''): ShiftReportForm
     editorLt: '',
     editor: '',
     dataTurno: getTodayISO(),
-    seniores: defaultSeniores,
     ausencia: 'nao',
     ausencias: [],
-    efetivo: '',
     tevePts: 'nao',
     ptsLista: [],
-    ptsEmitidas: '0',
     vazamentoJet: 'nao',
     vazamentosLista: [],
-    vazamentoLocal: '',
-    vazamentoExemplo: '',
-    vazamentoFrota: '',
-    vazamentoOperador: '',
-    vazamentoUsoMantas: null,
-    vazamentoQtdMantas: '',
-    vazamentoHoraFato: '',
-    teveVazamento: false,
-    detalheVazamento: '',
-    usouMantas: false,
-    detalheMantas: '',
-    ocorrenciaTurno: '',
     frotasForaServico: [],
     frotasHibernacao: [],
     frotasLiberadas: [],
     observacoesExtra: '',
-    liderServico: defaultLeader,
   };
 };
-
-function getCallsignDefaults(profile: UserProfile | null): {
-  liderServico: string;
-  seniores: string;
-  targetField: 'liderServico' | 'seniores';
-} {
-  const callsign = profile?.nomeGuerra.trim() || '';
-  if (!callsign) {
-    return { liderServico: '', seniores: '', targetField: 'liderServico' };
-  }
-  const role = (profile?.funcao || '').toLowerCase();
-  const isSeniorRole =
-    (role.includes('sênior') || role.includes('senior')) &&
-    !role.includes('líder') &&
-    !role.includes('lider');
-
-  return isSeniorRole
-    ? { liderServico: '', seniores: callsign, targetField: 'seniores' }
-    : { liderServico: callsign, seniores: '', targetField: 'liderServico' };
-}
 
 interface FeedbackBanner {
   type: 'success' | 'error';
@@ -128,15 +86,6 @@ interface FeedbackBanner {
 
 export function App() {
   const [form, setForm] = useState<ShiftReportForm>(() => INITIAL_FORM());
-  const [profile, setProfile] = useState<UserProfile | null>({
-    nome: 'Operador',
-    sobrenome: '',
-    nomeGuerra: '',
-    email: '',
-    funcao: 'Líder de Serviço',
-    avatarUrl: '',
-  });
-  const [profileLoading, setProfileLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [pdfAction, setPdfAction] = useState<'save' | 'print' | 'whatsapp' | 'email' | null>(null);
   const [pdfSavedDone, setPdfSavedDone] = useState(false);
@@ -323,88 +272,6 @@ export function App() {
     });
 
     return false;
-  };
-
-  const applyCallsignToForm = (
-    targetProfile: UserProfile | null,
-    previousCallsign = ''
-  ) => {
-    const callsign = targetProfile?.nomeGuerra.trim() || '';
-    if (!callsign) return;
-    const { targetField } = getCallsignDefaults(targetProfile);
-
-    setForm((prev) => {
-      if (targetField === 'seniores') {
-        if (!prev.seniores.trim() || prev.seniores.trim() === previousCallsign) {
-          return { ...prev, seniores: callsign };
-        }
-        return prev;
-      }
-      if (!prev.liderServico.trim() || prev.liderServico.trim() === previousCallsign) {
-        return { ...prev, liderServico: callsign };
-      }
-      return prev;
-    });
-  };
-
-  useEffect(() => {
-    let active = true;
-    const loadProfile = async () => {
-      try {
-        const res = await fetch('/api/profile');
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('application/json')) {
-          const data = (await res.json().catch(() => ({}))) as {
-            profile?: UserProfileDBRow | null;
-          };
-          if (active && data.profile) {
-            const loaded: UserProfile = {
-              id: data.profile.id,
-              nome: data.profile.nome || '',
-              sobrenome: data.profile.sobrenome || '',
-              nomeGuerra: data.profile.nome_guerra || '',
-              email: data.profile.email || '',
-              funcao: data.profile.funcao || '',
-              avatarUrl: data.profile.avatar_url || '',
-            };
-            setProfile(loaded);
-            applyCallsignToForm(loaded);
-          }
-        }
-      } catch {
-        // Usa perfil padrão em caso de falha de rede
-      } finally {
-        if (active) setProfileLoading(false);
-      }
-    };
-    void loadProfile();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const handleProfileSaved = (updated: UserProfile) => {
-    const previousCallsign = profile?.nomeGuerra.trim() || '';
-    setProfile(updated);
-    applyCallsignToForm(updated, previousCallsign);
-    showFeedback('success', 'Perfil do usuário salvo no banco de dados!');
-  };
-
-  const handleApplyCallsignExplicitly = (targetProfile: UserProfile) => {
-    const callsign = targetProfile.nomeGuerra.trim();
-    if (!callsign) return;
-    const { targetField } = getCallsignDefaults(targetProfile);
-    setForm((prev) =>
-      targetField === 'seniores'
-        ? { ...prev, seniores: callsign }
-        : { ...prev, liderServico: callsign }
-    );
-    showFeedback(
-      'success',
-      `Nome de guerra "${callsign}" aplicado em ${
-        targetField === 'seniores' ? 'SENIORES' : 'LÍDER DE SERVIÇO'
-      }.`
-    );
   };
 
   useEffect(() => {
@@ -639,16 +506,7 @@ export function App() {
   };
 
   const handleResetConfirm = () => {
-    const defaults = getCallsignDefaults(profile);
-    setForm({
-      ...INITIAL_FORM(defaults.liderServico, defaults.seniores),
-      ausencias: [],
-      ptsLista: [],
-      vazamentosLista: [],
-      frotasForaServico: [],
-      frotasHibernacao: [],
-      frotasLiberadas: [],
-    });
+    setForm(INITIAL_FORM());
     setOpenSections({
       turno: true,
       efetivo: false,
@@ -675,7 +533,7 @@ export function App() {
         ...f,
         id: crypto.randomUUID(),
       })),
-      frotasLiberadas: (historical.frotasLiberadas ?? []).map((f) => ({
+      frotasLiberadas: historical.frotasLiberadas.map((f) => ({
         ...f,
         id: crypto.randomUUID(),
       })),
@@ -695,6 +553,18 @@ export function App() {
       periodo: nextPeriodo,
       turno: parsed.turno,
       horarioTurno: parsed.horarioTurno,
+      ausencias: historical.ausencias.map((item) => ({
+        ...item,
+        id: crypto.randomUUID(),
+      })),
+      ptsLista: historical.ptsLista.map((item) => ({
+        ...item,
+        id: crypto.randomUUID(),
+      })),
+      vazamentosLista: historical.vazamentosLista.map((item) => ({
+        ...item,
+        id: crypto.randomUUID(),
+      })),
       frotasForaServico: historical.frotasForaServico.map((f) => ({
         ...f,
         id: crypto.randomUUID(),
@@ -703,22 +573,20 @@ export function App() {
         ...f,
         id: crypto.randomUUID(),
       })),
-      frotasLiberadas: (historical.frotasLiberadas ?? []).map((f) => ({
+      frotasLiberadas: historical.frotasLiberadas.map((f) => ({
         ...f,
         id: crypto.randomUUID(),
       })),
     });
     setOpenSections({
       turno: true,
-      efetivo: (historical.ausencias?.length ?? 0) > 0,
-      pts: (historical.ptsLista?.length ?? 0) > 0,
-      seguranca:
-        (historical.vazamentosLista?.length ?? 0) > 0 ||
-        Boolean(historical.teveVazamento),
+      efetivo: historical.ausencias.length > 0,
+      pts: historical.ptsLista.length > 0,
+      seguranca: historical.vazamentosLista.length > 0,
       frotas:
         historical.frotasForaServico.length +
           historical.frotasHibernacao.length +
-          (historical.frotasLiberadas?.length ?? 0) >
+          historical.frotasLiberadas.length >
         0,
       ocorrencias: Boolean(historical.observacoesExtra.trim()),
     });
@@ -1067,12 +935,11 @@ export function App() {
                           ? 'true'
                           : undefined
                       }
-                      value={form.editorLt ?? ''}
+                      value={form.editorLt}
                       onChange={(e) =>
                         setForm((prev) => ({
                           ...prev,
                           editorLt: e.target.value,
-                          liderServico: e.target.value,
                         }))
                       }
                       className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
@@ -1178,12 +1045,11 @@ export function App() {
               })()}
             >
               <WorkPermitListManager
-                items={form.ptsLista ?? []}
+                items={form.ptsLista}
                 onChange={(updated) =>
                   setForm((prev) => ({
                     ...prev,
                     ptsLista: updated,
-                    ptsEmitidas: String(updated.length),
                     tevePts: updated.length > 0 ? 'sim' : 'nao',
                   }))
                 }
@@ -1196,7 +1062,7 @@ export function App() {
               isOpen={openSections.seguranca}
               onToggle={() => toggleSection('seguranca')}
               summary={(() => {
-                const count = form.vazamentosLista?.length ?? 0;
+                const count = form.vazamentosLista.length;
                 return (
                   <span
                     className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
@@ -1211,25 +1077,12 @@ export function App() {
               })()}
             >
               <JetLeakListManager
-                items={form.vazamentosLista ?? []}
+                items={form.vazamentosLista}
                 onChange={(updated) =>
                   setForm((prev) => ({
                     ...prev,
                     vazamentosLista: updated,
                     vazamentoJet: updated.length > 0 ? 'sim' : 'nao',
-                    teveVazamento: updated.length > 0,
-                    detalheVazamento: updated
-                      .map((item) => formatJetLeakDetails(item))
-                      .join('\n'),
-                    usouMantas: updated.some((item) => Boolean(item.usouMantas)),
-                    detalheMantas: updated
-                      .filter((item) => item.usouMantas && item.qtdMantas?.trim())
-                      .map((item) => item.qtdMantas!.trim())
-                      .join(', '),
-                    ocorrenciaTurno: updated
-                      .map((item) => item.observacoes?.trim())
-                      .filter(Boolean)
-                      .join('\n'),
                   }))
                 }
               />
@@ -1263,7 +1116,6 @@ export function App() {
                   title="Fora de Serviço"
                   badgeColor="amber"
                   formId="fleet-out-of-service-form"
-                  showRegistrationTime
                   prefixMask="srv-1234"
                   prefixPlaceholder="SRV-1234"
                   descriptionLabel="Observações"
@@ -1288,7 +1140,6 @@ export function App() {
                   title="Em Hibernação"
                   badgeColor="sky"
                   formId="fleet-hibernation-form"
-                  showRegistrationTime
                   useDateRange
                   prefixMask="srv-1234"
                   prefixPlaceholder="SRV-1234"
@@ -1306,7 +1157,6 @@ export function App() {
                   title="Liberado"
                   badgeColor="emerald"
                   formId="fleet-released-form"
-                  showRegistrationTime
                   showObservations
                   prefixMask="srv-1234"
                   prefixPlaceholder="SRV-1234"
@@ -1752,15 +1602,13 @@ export function App() {
           setShowValidationErrors(false);
           setOpenSections({
             turno: true,
-            efetivo: (report.ausencias?.length ?? 0) > 0,
-            pts: (report.ptsLista?.length ?? 0) > 0,
-            seguranca:
-              (report.vazamentosLista?.length ?? 0) > 0 ||
-              Boolean(report.teveVazamento),
+            efetivo: report.ausencias.length > 0,
+            pts: report.ptsLista.length > 0,
+            seguranca: report.vazamentosLista.length > 0,
             frotas:
               report.frotasForaServico.length +
                 report.frotasHibernacao.length +
-                (report.frotasLiberadas?.length ?? 0) >
+                report.frotasLiberadas.length >
               0,
             ocorrencias: Boolean(report.observacoesExtra.trim()),
           });

@@ -1,4 +1,9 @@
-import { AbsenceItem, JetLeakItem, ShiftReportForm, WorkPermitItem } from '../types/report';
+import {
+  AbsenceItem,
+  JetLeakItem,
+  ShiftReportForm,
+  WorkPermitItem,
+} from '../types/report';
 
 export interface ShiftOption {
   label: string;
@@ -174,58 +179,22 @@ export function generateFormattedReport(
 
   const parsed = parseShiftPeriod(form.periodo);
   const turnoLabel =
-    form.periodo?.trim() || (form.turno ?? parsed.turno).trim() || 'Não informado';
-  const supervisao = (form.supervisao || '').trim();
-  const liderTurnoLt = (form.editorLt || '').trim();
-  const editor = (form.editor || '').trim();
+    form.periodo?.trim() || (form.turno || parsed.turno).trim() || 'Não informado';
+  const supervisao = form.supervisao.trim();
+  const liderTurnoLt = form.editorLt.trim();
+  const editor = form.editor.trim();
   const dataFormatada = formatDateBR(form.dataTurno) || 'Não informada';
-  const ausencias = form.ausencias ?? [];
-  const hasAusencias = ausencias.length > 0 || form.ausencia === 'sim';
-  const ausenciaTexto = hasAusencias ? `SIM${ausencias.length > 0 ? ` (${ausencias.length})` : ''}` : 'NÃO';
-  const efetivo = (form.efetivo || '').trim();
-  const pts = form.ptsEmitidas.trim() || '0';
 
-  const vazamentosLista = form.vazamentosLista ?? [];
+  const ausencias = form.ausencias;
+  const ausenciaTexto =
+    ausencias.length > 0 ? `SIM (${ausencias.length})` : 'NÃO';
 
-  const vazamentoTexto = (() => {
-    if (vazamentosLista.length > 0) {
-      return `SIM (${vazamentosLista.length})`;
-    }
-    if (form.vazamentoJet === 'sim') {
-      const details: string[] = [];
-      if (form.vazamentoLocal?.trim()) {
-        details.push(`Local: ${form.vazamentoLocal.trim()}`);
-      }
-      if (form.vazamentoExemplo?.trim()) {
-        const detailLabel = getJetLeakLocationDetailLabel(form.vazamentoLocal);
-        details.push(`${detailLabel}: ${form.vazamentoExemplo.trim()}`);
-      }
-      if (form.vazamentoFrota?.trim()) {
-        details.push(`Frota: ${form.vazamentoFrota.trim()}`);
-      }
-      if (form.vazamentoOperador?.trim()) {
-        details.push(`Operador: ${form.vazamentoOperador.trim()}`);
-      }
-      if (form.vazamentoUsoMantas === 'sim') {
-        const qtd = form.vazamentoQtdMantas?.trim();
-        details.push(`Uso de mantas: SIM${qtd ? ` (${qtd})` : ''}`);
-      } else if (form.vazamentoUsoMantas === 'nao') {
-        details.push('Uso de mantas: NÃO');
-      }
-      if (form.vazamentoHoraFato?.trim()) {
-        details.push(`Hr. Fato: ${form.vazamentoHoraFato.trim()}`);
-      }
-      return details.length > 0 ? `SIM — ${details.join(' | ')}` : 'SIM';
-    }
-    if (form.vazamentoJet === 'nao') {
-      return 'NÃO';
-    }
-    return form.teveVazamento
-      ? `SIM${form.detalheVazamento.trim() ? ` — ${form.detalheVazamento.trim()}` : ''}`
-      : 'NÃO (Sem vazamento)';
-  })();
+  const ptsLista = form.ptsLista;
+  const ptsResumo = ptsLista.length > 0 ? `SIM (${ptsLista.length})` : 'NÃO';
 
-  const vazamentoObs = form.ocorrenciaTurno.trim();
+  const vazamentosLista = form.vazamentosLista;
+  const vazamentoTexto =
+    vazamentosLista.length > 0 ? `SIM (${vazamentosLista.length})` : 'NÃO';
 
   const formatFleetLines = (
     fleetItems: ShiftReportForm['frotasForaServico'],
@@ -239,9 +208,14 @@ export function generateFormattedReport(
             const timePart = item.horaRegistro?.trim()
               ? ` (${item.horaRegistro.trim()})`
               : '';
-            const periodInfo = calculateDateRangePeriod(item.dataInicial, item.dataFim);
+            const periodInfo = calculateDateRangePeriod(
+              item.dataInicial,
+              item.dataFim
+            );
             const periodSuffix =
-              periodInfo.label && !periodInfo.isInvalid ? ` (${periodInfo.label})` : '';
+              periodInfo.label && !periodInfo.isInvalid
+                ? ` (${periodInfo.label})`
+                : '';
             const statusPart =
               item.dataInicial?.trim() || item.dataFim?.trim()
                 ? item.dataInicial?.trim() && item.dataFim?.trim()
@@ -271,7 +245,7 @@ export function generateFormattedReport(
   );
 
   const liberadasLines = formatFleetLines(
-    form.frotasLiberadas ?? [],
+    form.frotasLiberadas,
     'Nenhuma frota liberada.',
     'Responsável',
     'Setor'
@@ -280,7 +254,9 @@ export function generateFormattedReport(
   const includeTitle = options?.includeTitle !== false;
   const includeHeaderMetadata = options?.includeHeaderMetadata !== false;
   const lines: string[] = [
-    ...(includeTitle ? [b('LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO'), ''] : []),
+    ...(includeTitle
+      ? [b('LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO'), '']
+      : []),
   ];
 
   if (includeHeaderMetadata) {
@@ -306,30 +282,21 @@ export function generateFormattedReport(
 
   lines.push(`${b('AUSÊNCIA:')} ${ausenciaTexto}`);
 
-  if (hasAusencias) {
-    if (ausencias.length > 0) {
-      const absenceLines = ausencias
-        .map((item) => `- ${b(item.nome)} — ${formatAbsenceReason(item)}`)
-        .join('\n');
-      lines.push(absenceLines);
-    } else if (efetivo) {
-      lines.push(`${b('NOME DO COLABORADOR:')}\n${efetivo}`);
-    }
+  if (ausencias.length > 0) {
+    const absenceLines = ausencias
+      .map((item) => `- ${b(item.nome)} — ${formatAbsenceReason(item)}`)
+      .join('\n');
+    lines.push(absenceLines);
   }
-
-  const ptsLista = form.ptsLista ?? [];
-  const ptsResumo =
-    ptsLista.length > 0
-      ? `SIM (${ptsLista.length})`
-      : pts && pts !== '0'
-        ? pts
-        : 'NÃO';
 
   lines.push('', `${b("PT'S (PERMISSÕES DE TRABALHO):")} ${ptsResumo}`);
 
   if (ptsLista.length > 0) {
     const ptLines = ptsLista
-      .map((item) => `- ${b(`PT ${item.numero}`)} — ${formatWorkPermitDetails(item)}`)
+      .map(
+        (item) =>
+          `- ${b(`PT ${item.numero}`)} — ${formatWorkPermitDetails(item)}`
+      )
       .join('\n');
     lines.push(ptLines);
   }
@@ -345,8 +312,6 @@ export function generateFormattedReport(
       })
       .join('\n');
     lines.push(leakLines);
-  } else if (vazamentoObs) {
-    lines.push(`${b('OBSERVAÇÕES (VAZAMENTO):')} ${vazamentoObs}`);
   }
 
   lines.push(

@@ -10,7 +10,6 @@ import { AbsenceReasonType, FleetItem, ShiftReportForm } from '../types/report';
 import {
   calculateDateRangePeriod,
   formatDateBR,
-  getJetLeakLocationDetailLabel,
   parseShiftPeriod,
 } from '../utils/formatReport';
 
@@ -37,59 +36,19 @@ export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({ form }) => {
   const turnoName = (form.turno || parsed.turno || '').trim() || 'Não informado';
   const horarioTurno =
     (form.horarioTurno || parsed.horarioTurno || '').trim() || '—';
-  const supervisores = (form.supervisao || '').trim() || '—';
-  const ltRespo = (form.editorLt || '').trim() || '—';
-  const editor = (form.editor || '').trim() || '—';
+  const supervisores = form.supervisao.trim() || '—';
+  const ltRespo = form.editorLt.trim() || '—';
+  const editor = form.editor.trim() || '—';
 
-  const ausencias = form.ausencias ?? [];
-  const hasLegacyAusencias = ausencias.length === 0 && form.ausencia === 'sim';
-  const efetivoLegacy = (form.efetivo || '').trim();
+  const ausencias = form.ausencias;
+  const ptsLista = form.ptsLista;
+  const vazamentosLista = form.vazamentosLista;
 
-  const ptsLista = form.ptsLista ?? [];
-  const ptsLegacyCount = form.ptsEmitidas.trim();
-  const hasLegacyPts =
-    ptsLista.length === 0 && Boolean(ptsLegacyCount) && ptsLegacyCount !== '0';
+  const frotasFora = form.frotasForaServico;
+  const frotasHibernacao = form.frotasHibernacao;
+  const frotasLiberadas = form.frotasLiberadas;
 
-  const vazamentosLista = form.vazamentosLista ?? [];
-  const hasLegacyVazamento =
-    vazamentosLista.length === 0 &&
-    (form.vazamentoJet === 'sim' || form.teveVazamento);
-
-  const frotasFora = form.frotasForaServico ?? [];
-  const frotasHibernacao = form.frotasHibernacao ?? [];
-  const frotasLiberadas = form.frotasLiberadas ?? [];
-
-  const ocorrenciasExtra = (form.observacoesExtra || '').trim();
-
-  const renderLegacyLeakSummary = (): string => {
-    if (form.vazamentoJet === 'sim') {
-      const details: string[] = [];
-      if (form.vazamentoLocal?.trim()) {
-        details.push(`Local: ${form.vazamentoLocal.trim()}`);
-      }
-      if (form.vazamentoExemplo?.trim()) {
-        const detailLabel = getJetLeakLocationDetailLabel(form.vazamentoLocal);
-        details.push(`${detailLabel}: ${form.vazamentoExemplo.trim()}`);
-      }
-      if (form.vazamentoFrota?.trim()) {
-        details.push(`Frota: ${form.vazamentoFrota.trim()}`);
-      }
-      if (form.vazamentoOperador?.trim()) {
-        details.push(`Operador: ${form.vazamentoOperador.trim()}`);
-      }
-      if (form.vazamentoUsoMantas === 'sim') {
-        const qtd = form.vazamentoQtdMantas?.trim();
-        details.push(`Mantas: SIM${qtd ? ` (${qtd})` : ''}`);
-      } else if (form.vazamentoUsoMantas === 'nao') {
-        details.push('Mantas: NÃO');
-      }
-      if (form.vazamentoHoraFato?.trim()) {
-        details.push(`Hr. Fato: ${form.vazamentoHoraFato.trim()}`);
-      }
-      return details.join(' | ') || 'Vazamento registrado';
-    }
-    return form.detalheVazamento.trim() || 'Vazamento registrado';
-  };
+  const ocorrenciasExtra = form.observacoesExtra.trim();
 
   const renderFleetSubTable = (
     title: string,
@@ -341,11 +300,6 @@ export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({ form }) => {
               })}
             </tbody>
           </table>
-        ) : hasLegacyAusencias && efetivoLegacy ? (
-          <div className="px-2.5 py-1.5 text-[10.5px] text-slate-800 whitespace-pre-wrap border-b border-slate-100">
-            <span className="font-semibold text-slate-900">Colaborador:</span>{' '}
-            {efetivoLegacy}
-          </div>
         ) : (
           <div className="px-2.5 py-1.5 text-[10px] text-slate-400 italic border-b border-slate-100">
             Nenhuma ausência registrada no turno.
@@ -401,11 +355,6 @@ export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({ form }) => {
               ))}
             </tbody>
           </table>
-        ) : hasLegacyPts ? (
-          <div className="px-2.5 py-1.5 text-[10.5px] text-slate-800 border-b border-slate-100">
-            <span className="font-semibold text-slate-900">Total emitido:</span>{' '}
-            {ptsLegacyCount}
-          </div>
         ) : (
           <div className="px-2.5 py-1.5 text-[10px] text-slate-400 italic border-b border-slate-100">
             Nenhuma Permissão de Trabalho emitida no turno.
@@ -486,16 +435,6 @@ export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({ form }) => {
               ))}
             </tbody>
           </table>
-        ) : hasLegacyVazamento ? (
-          <div className="px-2.5 py-1.5 text-[10.5px] text-slate-800 space-y-0.5 border-b border-slate-100">
-            <div>{renderLegacyLeakSummary()}</div>
-            {form.ocorrenciaTurno.trim() && (
-              <div className="text-slate-600">
-                <span className="font-semibold">Obs.: </span>
-                {form.ocorrenciaTurno.trim()}
-              </div>
-            )}
-          </div>
         ) : (
           <div className="px-2.5 py-1.5 text-[10px] text-slate-400 italic border-b border-slate-100">
             Sem registro de vazamento de JET no turno.

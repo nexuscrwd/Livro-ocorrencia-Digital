@@ -4,7 +4,6 @@ import {
   calculateDateRangePeriod,
   formatDateBR,
   generateFormattedReport,
-  getJetLeakLocationDetailLabel,
   parseShiftPeriod,
 } from './formatReport';
 
@@ -496,9 +495,7 @@ export async function generateReportPdfFile(
   };
 
   // 2) Efetivo — Ausências
-  const ausencias = form.ausencias ?? [];
-  const hasLegacyAusencias = ausencias.length === 0 && form.ausencia === 'sim';
-  const efetivoLegacy = (form.efetivo || '').trim();
+  const ausencias = form.ausencias;
 
   drawSectionBar('Efetivo — Ausências');
 
@@ -539,8 +536,6 @@ export async function generateReportPdfFile(
       }),
       'Nenhuma ausência registrada no turno.'
     );
-  } else if (hasLegacyAusencias && efetivoLegacy) {
-    drawMessageRow(`Colaborador: ${efetivoLegacy}`);
   } else {
     drawEmptyRow('Nenhuma ausência registrada no turno.');
   }
@@ -548,9 +543,7 @@ export async function generateReportPdfFile(
   y += 3.8;
 
   // 3) Permissões de Trabalho (PT's)
-  const ptsLista = form.ptsLista ?? [];
-  const ptsLegacy = form.ptsEmitidas.trim();
-  const hasLegacyPts = ptsLista.length === 0 && Boolean(ptsLegacy) && ptsLegacy !== '0';
+  const ptsLista = form.ptsLista;
 
   drawSectionBar("Permissões de Trabalho (PT's)");
 
@@ -572,8 +565,6 @@ export async function generateReportPdfFile(
       })),
       "Nenhuma Permissão de Trabalho emitida no turno."
     );
-  } else if (hasLegacyPts) {
-    drawMessageRow(`Total emitido: ${ptsLegacy}`);
   } else {
     drawEmptyRow("Nenhuma Permissão de Trabalho emitida no turno.");
   }
@@ -581,10 +572,7 @@ export async function generateReportPdfFile(
   y += 3.8;
 
   // 4) Segurança Operacional — Vazamento de JET
-  const vazamentosLista = form.vazamentosLista ?? [];
-  const hasLegacyVazamento =
-    vazamentosLista.length === 0 &&
-    (form.vazamentoJet === 'sim' || form.teveVazamento);
+  const vazamentosLista = form.vazamentosLista;
 
   drawSectionBar('Segurança Operacional — Vazamento de JET');
 
@@ -612,34 +600,6 @@ export async function generateReportPdfFile(
       })),
       'Sem registro de vazamento de JET no turno.'
     );
-  } else if (hasLegacyVazamento) {
-    const legacyDetails: string[] = [];
-    if (form.vazamentoJet === 'sim') {
-      if (form.vazamentoLocal?.trim()) legacyDetails.push(`Local: ${form.vazamentoLocal.trim()}`);
-      if (form.vazamentoExemplo?.trim()) {
-        legacyDetails.push(
-          `${getJetLeakLocationDetailLabel(form.vazamentoLocal)}: ${form.vazamentoExemplo.trim()}`
-        );
-      }
-      if (form.vazamentoFrota?.trim()) legacyDetails.push(`Frota: ${form.vazamentoFrota.trim()}`);
-      if (form.vazamentoOperador?.trim()) {
-        legacyDetails.push(`Operador: ${form.vazamentoOperador.trim()}`);
-      }
-      if (form.vazamentoUsoMantas === 'sim') {
-        legacyDetails.push(
-          `Mantas: SIM${form.vazamentoQtdMantas?.trim() ? ` (${form.vazamentoQtdMantas.trim()})` : ''}`
-        );
-      }
-      if (form.vazamentoHoraFato?.trim()) {
-        legacyDetails.push(`Hr. Fato: ${form.vazamentoHoraFato.trim()}`);
-      }
-    } else if (form.detalheVazamento.trim()) {
-      legacyDetails.push(form.detalheVazamento.trim());
-    }
-    const obsPart = form.ocorrenciaTurno.trim()
-      ? `\nObs.: ${form.ocorrenciaTurno.trim()}`
-      : '';
-    drawMessageRow(`${legacyDetails.join(' | ') || 'Vazamento registrado'}${obsPart}`);
   } else {
     drawEmptyRow('Sem registro de vazamento de JET no turno.');
   }
@@ -647,9 +607,9 @@ export async function generateReportPdfFile(
   y += 3.8;
 
   // 5) Status Frotas (sem caixa envolvendo sub-caixas)
-  const frotasFora = form.frotasForaServico ?? [];
-  const frotasHibernacao = form.frotasHibernacao ?? [];
-  const frotasLiberadas = form.frotasLiberadas ?? [];
+  const frotasFora = form.frotasForaServico;
+  const frotasHibernacao = form.frotasHibernacao;
+  const frotasLiberadas = form.frotasLiberadas;
 
   drawSectionBar('Status Frotas');
 
