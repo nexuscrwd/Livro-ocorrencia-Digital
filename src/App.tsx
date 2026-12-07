@@ -5,7 +5,7 @@ import {
   Save,
   History,
   Printer,
-  RotateCcw,
+  BrushCleaning,
   ShieldAlert,
   Truck,
   FileText,
@@ -20,11 +20,15 @@ import {
   Share2,
   Mail,
   ChevronUp,
-  ChevronLeft,
+  ChevronsUpDown,
   Eye,
   Users,
   Calendar,
   ClipboardCheck,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import {
   ShiftReportDBRow,
@@ -38,20 +42,23 @@ import {
   getTodayISO,
   formatDateBR,
   formatJetLeakDetails,
-  generateFormattedReport,
   parseShiftPeriod,
   composeShiftPeriod,
 } from './utils/formatReport';
 import { FleetListManager } from './components/FleetListManager';
+import { CollapsibleSection } from './components/CollapsibleSection';
 import { AbsenceListManager } from './components/AbsenceListManager';
 import { WorkPermitListManager } from './components/WorkPermitListManager';
 import { JetLeakListManager } from './components/JetLeakListManager';
 import { HistoryModal } from './components/HistoryModal';
 import { PrintSheet } from './components/PrintSheet';
+import { ReportSheetBody } from './components/ReportSheetBody';
 import {
   downloadReportPdf,
+  printReportPdf,
   shareReportPdfByEmail,
   shareReportPdfToWhatsApp,
+  warmReportPdfAssets,
 } from './utils/generateReportPdf';
 
 const INITIAL_FORM = (defaultLeader = '', defaultSeniores = ''): ShiftReportForm => {
@@ -66,13 +73,13 @@ const INITIAL_FORM = (defaultLeader = '', defaultSeniores = ''): ShiftReportForm
     editor: '',
     dataTurno: getTodayISO(),
     seniores: defaultSeniores,
-    ausencia: null,
+    ausencia: 'nao',
     ausencias: [],
     efetivo: '',
-    tevePts: null,
+    tevePts: 'nao',
     ptsLista: [],
     ptsEmitidas: '0',
-    vazamentoJet: null,
+    vazamentoJet: 'nao',
     vazamentosLista: [],
     vazamentoLocal: '',
     vazamentoExemplo: '',
@@ -88,6 +95,7 @@ const INITIAL_FORM = (defaultLeader = '', defaultSeniores = ''): ShiftReportForm
     ocorrenciaTurno: '',
     frotasForaServico: [],
     frotasHibernacao: [],
+    frotasLiberadas: [],
     observacoesExtra: '',
     liderServico: defaultLeader,
   };
@@ -130,7 +138,7 @@ export function App() {
   });
   const [profileLoading, setProfileLoading] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [pdfAction, setPdfAction] = useState<'save' | 'whatsapp' | 'email' | null>(null);
+  const [pdfAction, setPdfAction] = useState<'save' | 'print' | 'whatsapp' | 'email' | null>(null);
   const [pdfSavedDone, setPdfSavedDone] = useState(false);
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const shareMenuRef = useRef<HTMLDivElement | null>(null);
@@ -138,28 +146,183 @@ export function App() {
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [printModal, setPrintModal] = useState<{
+    open: boolean;
+    savedOk: boolean;
+    numeroRegistro?: number;
+  }>({ open: false, savedOk: false });
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const previewSheetRef = useRef<HTMLDivElement | null>(null);
+  const [fitWidthScale, setFitWidthScale] = useState(0.7);
+  const [manualZoom, setManualZoom] = useState<number | null>(0.7);
+  const [previewSheetHeight, setPreviewSheetHeight] = useState(1123);
+  const previewScale = manualZoom ?? fitWidthScale;
+  const [showValidationErrors, setShowValidationErrors] = useState(false);
+  const [openSections, setOpenSections] = useState({
+    turno: true,
+    efetivo: false,
+    pts: false,
+    seguranca: false,
+    frotas: false,
+    ocorrencias: false,
+  });
+
+  type SectionKey = keyof typeof openSections;
+  const SECTION_KEYS: SectionKey[] = [
+    'turno',
+    'efetivo',
+    'pts',
+    'seguranca',
+    'frotas',
+    'ocorrencias',
+  ];
+  const openCount = SECTION_KEYS.filter((k) => openSections[k]).length;
+  const allSectionsOpen = openCount === SECTION_KEYS.length;
+
+  const validationErrors = {
+    turno: !(form.turno || '').trim(),
+    supervisao: !(form.supervisao || '').trim(),
+    editorLt: !(form.editorLt || '').trim(),
+    editor: !(form.editor || '').trim(),
+    ocorrencias: !(form.observacoesExtra || '').trim(),
+  };
+
+  const section1HasError =
+    showValidationErrors &&
+    (validationErrors.turno ||
+      validationErrors.supervisao ||
+      validationErrors.editorLt ||
+      validationErrors.editor);
+  const section6HasError = showValidationErrors && validationErrors.ocorrencias;
+
+  const toggleSection = (key: SectionKey) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const setAllSections = (open: boolean) => {
+    setOpenSections({
+      turno: open,
+      efetivo: open,
+      pts: open,
+      seguranca: open,
+      frotas: open,
+      ocorrencias: open,
+    });
+  };
 
   useEffect(() => {
-    if (!isPreviewOpen) return;
+    if (!isPreviewOpen && !printModal.open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (printModal.open) {
+          setPrintModal((prev) => ({ ...prev, open: false }));
+          return;
+        }
+        if (isPreviewFullscreen) {
+          setIsPreviewFullscreen(false);
+          setManualZoom(0.7);
+          return;
+        }
         setIsPreviewOpen(false);
         setShareMenuOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPreviewOpen]);
+  }, [isPreviewOpen, isPreviewFullscreen, printModal.open]);
 
-  const formattedOutput = generateFormattedReport(form, 'plain');
   const isEditingExisting = Boolean(form.id);
+
+  useEffect(() => {
+    const A4_WIDTH_PX = 794;
+    const A4_HEIGHT_PX = 1123;
+    const container = previewContainerRef.current;
+    if (!container) return;
+
+    const updateLayout = () => {
+      const style = window.getComputedStyle(container);
+      const padX =
+        parseFloat(style.paddingLeft || '0') + parseFloat(style.paddingRight || '0');
+      const padY =
+        parseFloat(style.paddingTop || '0') + parseFloat(style.paddingBottom || '0');
+      const availW = Math.max(container.clientWidth - padX, 180);
+      const availH = Math.max(container.clientHeight - padY, 240);
+
+      const sheetEl = previewSheetRef.current;
+      const measuredHeight = sheetEl
+        ? Math.max(sheetEl.scrollHeight, A4_HEIGHT_PX)
+        : A4_HEIGHT_PX;
+
+      const nextScale = Math.min(availW / A4_WIDTH_PX, availH / A4_HEIGHT_PX, 1);
+
+      setPreviewSheetHeight(measuredHeight);
+      setFitWidthScale(nextScale);
+    };
+
+    updateLayout();
+    const observer = new ResizeObserver(updateLayout);
+    observer.observe(container);
+    if (previewSheetRef.current) {
+      observer.observe(previewSheetRef.current);
+    }
+    return () => observer.disconnect();
+  }, [isPreviewOpen, isPreviewFullscreen, form]);
+
+  useEffect(() => {
+    if (isPreviewOpen || printModal.open) {
+      warmReportPdfAssets();
+    }
+  }, [isPreviewOpen, printModal.open]);
 
   const showFeedback = (type: 'success' | 'error', message: string) => {
     setFeedback({ type, message });
     setTimeout(() => {
       setFeedback((curr) => (curr?.message === message ? null : curr));
     }, 4500);
+  };
+
+  const validateRequiredFields = (): boolean => {
+    const missing: string[] = [];
+    if (validationErrors.turno) missing.push('Turno');
+    if (validationErrors.supervisao) missing.push('Supervisão');
+    if (validationErrors.editorLt) missing.push('Líder de Turno (LT)');
+    if (validationErrors.editor) missing.push('Editor');
+    if (validationErrors.ocorrencias) missing.push('Ocorrências');
+
+    if (missing.length === 0) {
+      return true;
+    }
+
+    setShowValidationErrors(true);
+    setOpenSections((prev) => ({
+      ...prev,
+      turno:
+        prev.turno ||
+        validationErrors.turno ||
+        validationErrors.supervisao ||
+        validationErrors.editorLt ||
+        validationErrors.editor,
+      ocorrencias: prev.ocorrencias || validationErrors.ocorrencias,
+    }));
+
+    showFeedback(
+      'error',
+      `Preencha os campos obrigatórios: ${missing.join(', ')}.`
+    );
+
+    requestAnimationFrame(() => {
+      const firstInvalid = document.querySelector<HTMLElement>(
+        '[data-required-invalid="true"]'
+      );
+      if (firstInvalid) {
+        firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        firstInvalid.focus?.();
+      }
+    });
+
+    return false;
   };
 
   const applyCallsignToForm = (
@@ -270,6 +433,7 @@ export function App() {
   const handleDownloadPdf = async () => {
     if (pdfAction) return;
     setShareMenuOpen(false);
+    if (!validateRequiredFields()) return;
     setPdfAction('save');
     try {
       const { filename } = await downloadReportPdf(form);
@@ -286,9 +450,43 @@ export function App() {
     }
   };
 
+  const handlePrintImmediate = async () => {
+    if (pdfAction) return;
+    setShareMenuOpen(false);
+
+    let nativePrintTriggered = false;
+    const onBeforePrint = () => {
+      nativePrintTriggered = true;
+    };
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+    try {
+      window.print();
+    } catch {
+      // Blocked by iframe sandbox
+    }
+    window.removeEventListener('beforeprint', onBeforePrint);
+
+    if (nativePrintTriggered) {
+      return;
+    }
+
+    setPdfAction('print');
+    try {
+      await printReportPdf(form);
+    } catch {
+      showFeedback(
+        'error',
+        'Não foi possível abrir o documento para impressão. Tente novamente.'
+      );
+    } finally {
+      setPdfAction(null);
+    }
+  };
+
   const handleShareWhatsApp = async () => {
     if (pdfAction) return;
     setShareMenuOpen(false);
+    if (!validateRequiredFields()) return;
     setPdfAction('whatsapp');
     try {
       const result = await shareReportPdfToWhatsApp(form);
@@ -323,6 +521,7 @@ export function App() {
   const handleShareEmail = async () => {
     if (pdfAction) return;
     setShareMenuOpen(false);
+    if (!validateRequiredFields()) return;
     setPdfAction('email');
     try {
       const result = await shareReportPdfByEmail(form);
@@ -359,14 +558,19 @@ export function App() {
   };
 
   const handleSaveReport = async (forceCreateNew = false) => {
+    if (!validateRequiredFields()) return;
     setSaving(true);
     setFeedback(null);
+    setShowValidationErrors(false);
 
     const shouldUpdate = Boolean(form.id) && !forceCreateNew;
     const endpoint = shouldUpdate ? `/api/reports/${encodeURIComponent(form.id!)}` : '/api/reports';
     const method = shouldUpdate ? 'PUT' : 'POST';
 
     const { id: _id, numeroRegistro: _num, ...cleanPayload } = form;
+
+    let savedOk = false;
+    let savedNumeroRegistro: number | undefined;
 
     try {
       const response = await fetch(endpoint, {
@@ -397,7 +601,9 @@ export function App() {
         return;
       }
 
+      savedOk = true;
       const savedNum = result.report?.numero_registro;
+      savedNumeroRegistro = savedNum ?? form.numeroRegistro;
       const numLabel = savedNum ? ` #${savedNum}` : '';
 
       if (shouldUpdate) {
@@ -422,6 +628,13 @@ export function App() {
       showFeedback('error', 'Não foi possível conectar ao servidor para salvar o relatório.');
     } finally {
       setSaving(false);
+      if (!forceCreateNew) {
+        setPrintModal({
+          open: true,
+          savedOk,
+          numeroRegistro: savedNumeroRegistro,
+        });
+      }
     }
   };
 
@@ -434,7 +647,17 @@ export function App() {
       vazamentosLista: [],
       frotasForaServico: [],
       frotasHibernacao: [],
+      frotasLiberadas: [],
     });
+    setOpenSections({
+      turno: true,
+      efetivo: false,
+      pts: false,
+      seguranca: false,
+      frotas: false,
+      ocorrencias: false,
+    });
+    setShowValidationErrors(false);
     setConfirmReset(false);
     showFeedback('success', 'Formulário limpo para um novo turno.');
   };
@@ -452,7 +675,12 @@ export function App() {
         ...f,
         id: crypto.randomUUID(),
       })),
+      frotasLiberadas: (historical.frotasLiberadas ?? []).map((f) => ({
+        ...f,
+        id: crypto.randomUUID(),
+      })),
     }));
+    setOpenSections((prev) => ({ ...prev, frotas: true }));
     showFeedback('success', 'Frotas importadas! Este formulário criará um novo registro ao salvar.');
   };
 
@@ -475,7 +703,26 @@ export function App() {
         ...f,
         id: crypto.randomUUID(),
       })),
+      frotasLiberadas: (historical.frotasLiberadas ?? []).map((f) => ({
+        ...f,
+        id: crypto.randomUUID(),
+      })),
     });
+    setOpenSections({
+      turno: true,
+      efetivo: (historical.ausencias?.length ?? 0) > 0,
+      pts: (historical.ptsLista?.length ?? 0) > 0,
+      seguranca:
+        (historical.vazamentosLista?.length ?? 0) > 0 ||
+        Boolean(historical.teveVazamento),
+      frotas:
+        historical.frotasForaServico.length +
+          historical.frotasHibernacao.length +
+          (historical.frotasLiberadas?.length ?? 0) >
+        0,
+      ocorrencias: Boolean(historical.observacoesExtra.trim()),
+    });
+    setShowValidationErrors(false);
     showFeedback('success', 'Dados carregados como base para um novo registro.');
   };
 
@@ -511,7 +758,16 @@ export function App() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setIsPreviewOpen((prev) => !prev)}
+                onClick={() => {
+                  setIsPreviewOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setIsPreviewFullscreen(false);
+                      setManualZoom(0.7);
+                    }
+                    return next;
+                  });
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium border rounded-lg transition cursor-pointer ${
                   isPreviewOpen
                     ? 'bg-emerald-700 border-emerald-500 text-white'
@@ -529,7 +785,7 @@ export function App() {
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium bg-emerald-900 hover:bg-emerald-800 text-emerald-100 border border-emerald-700 rounded-lg transition cursor-pointer"
               >
                 <History className="w-4 h-4 text-amber-400" />
-                <span className="hidden sm:inline">Histórico</span>
+                <span className="hidden sm:inline">REGISTROS</span>
               </button>
 
               <button
@@ -550,15 +806,6 @@ export function App() {
                       ? 'Atualizar Registro'
                       : 'Concluir'}
                 </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium bg-emerald-900 hover:bg-emerald-800 text-white border border-emerald-700 rounded-lg transition cursor-pointer"
-                title="Imprimir ou Salvar PDF"
-              >
-                <Printer className="w-4 h-4" />
               </button>
 
               {confirmReset ? (
@@ -586,7 +833,7 @@ export function App() {
                   className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium bg-emerald-900 hover:bg-red-900/80 text-emerald-200 hover:text-white border border-emerald-700 rounded-lg transition cursor-pointer"
                   title="Limpar formulário"
                 >
-                  <RotateCcw className="w-4 h-4" />
+                  <BrushCleaning className="w-4 h-4" />
                 </button>
               )}
 
@@ -654,28 +901,76 @@ export function App() {
           </div>
         )}
 
-        <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6">
-          <div className="space-y-6">
-            <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-5 h-5 text-emerald-700" />
-                  <h2 className="font-bold text-slate-900">1. Identificação do Turno</h2>
-                </div>
+        <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 bg-white">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-xs font-medium text-slate-500">
+                {openCount} de {SECTION_KEYS.length} seções abertas
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAllSections(!allSectionsOpen)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-lg shadow-2xs transition cursor-pointer"
+                >
+                  <ChevronsUpDown className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>{allSectionsOpen ? 'Recolher todas' : 'Expandir todas'}</span>
+                </button>
+              </div>
+            </div>
+
+            <CollapsibleSection
+              title="1. Identificação do Turno"
+              icon={
+                <Clock
+                  className={`w-5 h-5 shrink-0 ${
+                    section1HasError ? 'text-red-600' : 'text-emerald-700'
+                  }`}
+                />
+              }
+              isOpen={openSections.turno}
+              onToggle={() => toggleSection('turno')}
+              hasError={section1HasError}
+              summary={
+                section1HasError ? (
+                  <span className="inline-flex items-center justify-center min-w-[124px] sm:min-w-[176px] h-10 px-3 rounded-[4px] text-xs font-semibold bg-red-100 text-red-800 border border-red-200 whitespace-nowrap">
+                    Campos obrigatórios
+                  </span>
+                ) : (
+                  <span className="hidden sm:inline-flex items-center justify-center min-w-[176px] max-w-[220px] h-10 px-3 rounded-[4px] text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 truncate">
+                    {form.turno || 'Turno'}
+                    {form.editorLt?.trim() ? ` • LT: ${form.editorLt.trim()}` : ''}
+                  </span>
+                )
+              }
+              rightSlot={
                 <span
                   aria-label="Data automática"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900"
+                  className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-[4px] bg-white border border-emerald-200 text-xs font-semibold text-emerald-900 whitespace-nowrap"
                 >
                   <Calendar className="w-3.5 h-3.5 text-emerald-700" />
                   <span>{formatDateBR(form.dataTurno)}</span>
                 </span>
-              </div>
-
+              }
+            >
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
-                    Selecionar Turno
+                    Selecionar Turno <span className="text-red-600">*</span>
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div
+                    role="group"
+                    aria-label="Selecionar Turno"
+                    aria-required="true"
+                    tabIndex={-1}
+                    data-required-invalid={
+                      showValidationErrors && validationErrors.turno ? 'true' : undefined
+                    }
+                    className={`grid grid-cols-1 sm:grid-cols-3 gap-2 ${
+                      showValidationErrors && validationErrors.turno
+                        ? 'p-1.5 -m-1.5 rounded-lg border border-red-400 bg-red-50/40'
+                        : ''
+                    }`}
+                  >
                     {SHIFT_OPTIONS.map((opt) => {
                       const active =
                         (form.turno || '').trim().toUpperCase() === opt.label;
@@ -694,7 +989,9 @@ export function App() {
                           className={`px-3 py-2.5 rounded-xl border text-left transition cursor-pointer ${
                             active
                               ? 'bg-emerald-900 border-emerald-900 text-white shadow-xs'
-                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-emerald-500'
+                              : showValidationErrors && validationErrors.turno
+                                ? 'bg-white border-red-300 text-slate-700 hover:border-red-500'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-emerald-500'
                           }`}
                         >
                           <div className="text-xs font-bold">{opt.label}</div>
@@ -709,29 +1006,67 @@ export function App() {
                       );
                     })}
                   </div>
+                  {showValidationErrors && validationErrors.turno && (
+                    <p className="mt-1.5 text-xs font-medium text-red-600">
+                      Selecione um turno.
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Supervisão
+                    <label
+                      htmlFor="campo-supervisao"
+                      className="block text-xs font-semibold text-slate-600 mb-1"
+                    >
+                      Supervisão <span className="text-red-600">*</span>
                     </label>
                     <input
+                      id="campo-supervisao"
                       type="text"
+                      required
+                      aria-required="true"
+                      aria-invalid={showValidationErrors && validationErrors.supervisao}
+                      data-required-invalid={
+                        showValidationErrors && validationErrors.supervisao
+                          ? 'true'
+                          : undefined
+                      }
                       value={form.supervisao ?? ''}
                       onChange={(e) =>
                         setForm((prev) => ({ ...prev, supervisao: e.target.value }))
                       }
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
+                        showValidationErrors && validationErrors.supervisao
+                          ? 'border-red-500 bg-red-50/40 focus:ring-red-500'
+                          : 'border-slate-300 focus:ring-emerald-600'
+                      }`}
                     />
+                    {showValidationErrors && validationErrors.supervisao && (
+                      <p className="mt-1 text-xs font-medium text-red-600">
+                        Campo obrigatório
+                      </p>
+                    )}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Líder de Turno (LT)
+                    <label
+                      htmlFor="campo-lider-turno"
+                      className="block text-xs font-semibold text-slate-600 mb-1"
+                    >
+                      Líder de Turno (LT) <span className="text-red-600">*</span>
                     </label>
                     <input
+                      id="campo-lider-turno"
                       type="text"
+                      required
+                      aria-required="true"
+                      aria-invalid={showValidationErrors && validationErrors.editorLt}
+                      data-required-invalid={
+                        showValidationErrors && validationErrors.editorLt
+                          ? 'true'
+                          : undefined
+                      }
                       value={form.editorLt ?? ''}
                       onChange={(e) =>
                         setForm((prev) => ({
@@ -740,232 +1075,199 @@ export function App() {
                           liderServico: e.target.value,
                         }))
                       }
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
+                        showValidationErrors && validationErrors.editorLt
+                          ? 'border-red-500 bg-red-50/40 focus:ring-red-500'
+                          : 'border-slate-300 focus:ring-emerald-600'
+                      }`}
                     />
+                    {showValidationErrors && validationErrors.editorLt && (
+                      <p className="mt-1 text-xs font-medium text-red-600">
+                        Campo obrigatório
+                      </p>
+                    )}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Editor
+                    <label
+                      htmlFor="campo-editor"
+                      className="block text-xs font-semibold text-slate-600 mb-1"
+                    >
+                      Editor <span className="text-red-600">*</span>
                     </label>
                     <input
+                      id="campo-editor"
                       type="text"
+                      required
+                      aria-required="true"
+                      aria-invalid={showValidationErrors && validationErrors.editor}
+                      data-required-invalid={
+                        showValidationErrors && validationErrors.editor
+                          ? 'true'
+                          : undefined
+                      }
                       value={form.editor ?? ''}
                       onChange={(e) =>
                         setForm((prev) => ({ ...prev, editor: e.target.value }))
                       }
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
+                        showValidationErrors && validationErrors.editor
+                          ? 'border-red-500 bg-red-50/40 focus:ring-red-500'
+                          : 'border-slate-300 focus:ring-emerald-600'
+                      }`}
                     />
-                  </div>
-                </div>
-
-            </section>
-
-            <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                <Users className="w-5 h-5 text-emerald-700" />
-                <h2 className="font-bold text-slate-900">2. Efetivo</h2>
-              </div>
-
-                <div>
-                  <span className="block text-xs font-semibold text-slate-600 mb-2">
-                    Ausência
-                  </span>
-                  <div className="flex items-center gap-4">
-                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:border-emerald-500 cursor-pointer select-none transition">
-                      <input
-                        type="checkbox"
-                        checked={form.ausencia === 'sim'}
-                        onChange={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            ausencia: prev.ausencia === 'sim' ? null : 'sim',
-                          }))
-                        }
-                        className="h-4 w-4 rounded border-slate-300 text-emerald-700 accent-emerald-700 focus:ring-emerald-600 cursor-pointer"
-                      />
-                      <span>Sim</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:border-emerald-500 cursor-pointer select-none transition">
-                      <input
-                        type="checkbox"
-                        checked={form.ausencia === 'nao'}
-                        onChange={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            ausencia: prev.ausencia === 'nao' ? null : 'nao',
-                          }))
-                        }
-                        className="h-4 w-4 rounded border-slate-300 text-emerald-700 accent-emerald-700 focus:ring-emerald-600 cursor-pointer"
-                      />
-                      <span>Não</span>
-                    </label>
-                  </div>
-                </div>
-
-                {form.ausencia === 'sim' && (
-                  <AbsenceListManager
-                    items={form.ausencias ?? []}
-                    onChange={(updated) =>
-                      setForm((prev) => ({ ...prev, ausencias: updated }))
-                    }
-                  />
-                )}
-
-            </section>
-
-            <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                <ClipboardCheck className="w-5 h-5 text-emerald-700" />
-                <h2 className="font-bold text-slate-900">
-                  3. Permissões de Trabalho (PT&apos;s)
-                </h2>
-              </div>
-
-                <div>
-                  <span className="block text-xs font-semibold text-slate-600 mb-2">
-                    PT&apos;s Emitidas
-                  </span>
-                  <div className="flex items-center gap-4">
-                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:border-emerald-500 cursor-pointer select-none transition">
-                      <input
-                        type="checkbox"
-                        checked={form.tevePts === 'sim'}
-                        onChange={() =>
-                          setForm((prev) => {
-                            const next = prev.tevePts === 'sim' ? null : 'sim';
-                            return {
-                              ...prev,
-                              tevePts: next,
-                              ptsEmitidas:
-                                next === 'sim'
-                                  ? String((prev.ptsLista ?? []).length)
-                                  : '0',
-                            };
-                          })
-                        }
-                        className="h-4 w-4 rounded border-slate-300 text-emerald-700 accent-emerald-700 focus:ring-emerald-600 cursor-pointer"
-                      />
-                      <span>Sim</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:border-emerald-500 cursor-pointer select-none transition">
-                      <input
-                        type="checkbox"
-                        checked={form.tevePts === 'nao'}
-                        onChange={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            tevePts: prev.tevePts === 'nao' ? null : 'nao',
-                            ptsEmitidas: '0',
-                          }))
-                        }
-                        className="h-4 w-4 rounded border-slate-300 text-emerald-700 accent-emerald-700 focus:ring-emerald-600 cursor-pointer"
-                      />
-                      <span>Não</span>
-                    </label>
-                  </div>
-                </div>
-
-                {form.tevePts === 'sim' && (
-                  <WorkPermitListManager
-                    items={form.ptsLista ?? []}
-                    onChange={(updated) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        ptsLista: updated,
-                        ptsEmitidas: String(updated.length),
-                      }))
-                    }
-                  />
-                )}
-
-            </section>
-
-            <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                <ShieldAlert className="w-5 h-5 text-amber-600" />
-                <h2 className="font-bold text-slate-900">
-                  4. Segurança Operacional e Meio Ambiente
-                </h2>
-              </div>
-
-                <div className="space-y-4">
-                  <div className="space-y-3">
-                    <div>
-                      <span className="block text-xs font-semibold text-slate-600 mb-2">
-                        Vazamento de Jet
-                      </span>
-                      <div className="flex items-center gap-4">
-                        <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:border-emerald-500 cursor-pointer select-none transition">
-                          <input
-                            type="checkbox"
-                            checked={form.vazamentoJet === 'sim'}
-                            onChange={() =>
-                              setForm((prev) => {
-                                const next = prev.vazamentoJet === 'sim' ? null : 'sim';
-                                return {
-                                  ...prev,
-                                  vazamentoJet: next,
-                                  teveVazamento: next === 'sim',
-                                  vazamentosLista:
-                                    next === 'sim' ? prev.vazamentosLista ?? [] : [],
-                                  detalheVazamento:
-                                    next === 'sim' ? prev.detalheVazamento : '',
-                                  usouMantas: next === 'sim' ? prev.usouMantas : false,
-                                  detalheMantas: next === 'sim' ? prev.detalheMantas : '',
-                                  ocorrenciaTurno: next === 'sim' ? prev.ocorrenciaTurno : '',
-                                };
-                              })
-                            }
-                            className="h-4 w-4 rounded border-slate-300 text-emerald-700 accent-emerald-700 focus:ring-emerald-600 cursor-pointer"
-                          />
-                          <span>Sim</span>
-                        </label>
-                      </div>
-                    </div>
-
-                    {form.vazamentoJet === 'sim' && (
-                      <JetLeakListManager
-                        items={form.vazamentosLista ?? []}
-                        onChange={(updated) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            vazamentosLista: updated,
-                            teveVazamento: prev.vazamentoJet === 'sim',
-                            detalheVazamento: updated
-                              .map((item) => formatJetLeakDetails(item))
-                              .join('\n'),
-                            usouMantas: updated.some((item) => Boolean(item.usouMantas)),
-                            detalheMantas: updated
-                              .filter((item) => item.usouMantas && item.qtdMantas?.trim())
-                              .map((item) => item.qtdMantas!.trim())
-                              .join(', '),
-                            ocorrenciaTurno: updated
-                              .map((item) => item.observacoes?.trim())
-                              .filter(Boolean)
-                              .join('\n'),
-                          }))
-                        }
-                      />
+                    {showValidationErrors && validationErrors.editor && (
+                      <p className="mt-1 text-xs font-medium text-red-600">
+                        Campo obrigatório
+                      </p>
                     )}
                   </div>
                 </div>
+            </CollapsibleSection>
 
-            </section>
+            <CollapsibleSection
+              title="2. Efetivo"
+              icon={<Users className="w-5 h-5 text-emerald-700 shrink-0" />}
+              isOpen={openSections.efetivo}
+              onToggle={() => toggleSection('efetivo')}
+              summary={(() => {
+                const count = form.ausencias?.length ?? 0;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      count > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'registro' : 'registros'}
+                  </span>
+                );
+              })()}
+            >
+              <AbsenceListManager
+                items={form.ausencias ?? []}
+                onChange={(updated) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    ausencias: updated,
+                    ausencia: updated.length > 0 ? 'sim' : 'nao',
+                  }))
+                }
+              />
+            </CollapsibleSection>
 
-            <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-6">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                <Truck className="w-5 h-5 text-emerald-700" />
-                <h2 className="font-bold text-slate-900">
-                  5. Status Frotas
-                </h2>
-              </div>
+            <CollapsibleSection
+              title="3. Permissões de Trabalho (PT's)"
+              icon={<ClipboardCheck className="w-5 h-5 text-emerald-700 shrink-0" />}
+              isOpen={openSections.pts}
+              onToggle={() => toggleSection('pts')}
+              summary={(() => {
+                const count = form.ptsLista?.length ?? 0;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      count > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'registro' : 'registros'}
+                  </span>
+                );
+              })()}
+            >
+              <WorkPermitListManager
+                items={form.ptsLista ?? []}
+                onChange={(updated) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    ptsLista: updated,
+                    ptsEmitidas: String(updated.length),
+                    tevePts: updated.length > 0 ? 'sim' : 'nao',
+                  }))
+                }
+              />
+            </CollapsibleSection>
 
+            <CollapsibleSection
+              title="4. Segurança Operacional e Meio Ambiente"
+              icon={<ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />}
+              isOpen={openSections.seguranca}
+              onToggle={() => toggleSection('seguranca')}
+              summary={(() => {
+                const count = form.vazamentosLista?.length ?? 0;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      count > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'registro' : 'registros'}
+                  </span>
+                );
+              })()}
+            >
+              <JetLeakListManager
+                items={form.vazamentosLista ?? []}
+                onChange={(updated) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    vazamentosLista: updated,
+                    vazamentoJet: updated.length > 0 ? 'sim' : 'nao',
+                    teveVazamento: updated.length > 0,
+                    detalheVazamento: updated
+                      .map((item) => formatJetLeakDetails(item))
+                      .join('\n'),
+                    usouMantas: updated.some((item) => Boolean(item.usouMantas)),
+                    detalheMantas: updated
+                      .filter((item) => item.usouMantas && item.qtdMantas?.trim())
+                      .map((item) => item.qtdMantas!.trim())
+                      .join(', '),
+                    ocorrenciaTurno: updated
+                      .map((item) => item.observacoes?.trim())
+                      .filter(Boolean)
+                      .join('\n'),
+                  }))
+                }
+              />
+            </CollapsibleSection>
+
+            <CollapsibleSection
+              title="5. Status Frotas"
+              icon={<Truck className="w-5 h-5 text-emerald-700 shrink-0" />}
+              isOpen={openSections.frotas}
+              onToggle={() => toggleSection('frotas')}
+              contentClassName="space-y-6"
+              summary={(() => {
+                const totalFrotas =
+                  form.frotasForaServico.length +
+                  form.frotasHibernacao.length +
+                  form.frotasLiberadas.length;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      totalFrotas > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {totalFrotas} {totalFrotas === 1 ? 'registro' : 'registros'}
+                  </span>
+                );
+              })()}
+            >
                 <FleetListManager
                   title="Fora de Serviço"
                   badgeColor="amber"
                   formId="fleet-out-of-service-form"
                   showRegistrationTime
+                  prefixMask="srv-1234"
+                  prefixPlaceholder="SRV-1234"
+                  descriptionLabel="Observações"
+                  descriptionPlaceholder="Observações"
                   reasonOptions={[
                     'Mecânica',
                     'Elétrica',
@@ -988,44 +1290,104 @@ export function App() {
                   formId="fleet-hibernation-form"
                   showRegistrationTime
                   useDateRange
+                  prefixMask="srv-1234"
+                  prefixPlaceholder="SRV-1234"
+                  descriptionLabel="Observações"
+                  descriptionPlaceholder="Observações"
                   items={form.frotasHibernacao}
                   onChange={(updated) =>
                     setForm((prev) => ({ ...prev, frotasHibernacao: updated }))
                   }
                 />
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Observações Adicionais (Opcional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={form.observacoesExtra}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, observacoesExtra: e.target.value }))
-                    }
-                    placeholder="Outras observações pontuais para constar antes do encerramento..."
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
+                <hr className="border-slate-100" />
 
-            </section>
+                <FleetListManager
+                  title="Liberado"
+                  badgeColor="emerald"
+                  formId="fleet-released-form"
+                  showRegistrationTime
+                  showObservations
+                  prefixMask="srv-1234"
+                  prefixPlaceholder="SRV-1234"
+                  reasonLabel="Setor"
+                  descriptionLabel="Responsável"
+                  descriptionPlaceholder=""
+                  descriptionMaxLength={15}
+                  reasonOptions={[
+                    'Mecânica',
+                    'Elétrica',
+                    'Borracharia',
+                    'Módulo Abastec.',
+                    'Teste',
+                    'Hibernação',
+                    'Outros',
+                  ]}
+                  items={form.frotasLiberadas}
+                  onChange={(updated) =>
+                    setForm((prev) => ({ ...prev, frotasLiberadas: updated }))
+                  }
+                />
+            </CollapsibleSection>
+
+            <CollapsibleSection
+              title="6. Ocorrências"
+              icon={
+                <FileText
+                  className={`w-5 h-5 shrink-0 ${
+                    section6HasError ? 'text-red-600' : 'text-emerald-700'
+                  }`}
+                />
+              }
+              isOpen={openSections.ocorrencias}
+              onToggle={() => toggleSection('ocorrencias')}
+              required
+              hasError={section6HasError}
+              summary={(() => {
+                const count = form.observacoesExtra.trim() ? 1 : 0;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      count > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : section6HasError
+                          ? 'bg-red-100 text-red-800 border-red-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'registro' : 'registros'}
+                  </span>
+                );
+              })()}
+            >
+              <div>
+                <textarea
+                  rows={2}
+                  required
+                  aria-label="Ocorrências"
+                  aria-required="true"
+                  aria-invalid={section6HasError}
+                  data-required-invalid={section6HasError ? 'true' : undefined}
+                  value={form.observacoesExtra}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, observacoesExtra: e.target.value }))
+                  }
+                  placeholder="Outras observações pontuais para constar antes do encerramento..."
+                  className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
+                    section6HasError
+                      ? 'border-red-500 bg-red-50/40 focus:ring-red-500'
+                      : 'border-slate-300 focus:ring-emerald-600'
+                  }`}
+                />
+                {section6HasError && (
+                  <p className="mt-1 text-xs font-medium text-red-600">
+                    Campo obrigatório
+                  </p>
+                )}
+              </div>
+            </CollapsibleSection>
           </div>
         </main>
-
-        {!isPreviewOpen && (
-          <button
-            type="button"
-            onClick={() => setIsPreviewOpen(true)}
-            aria-label="Abrir pré-visualização"
-            className="no-print hidden md:flex fixed right-0 top-1/2 -translate-y-1/2 z-30 items-center gap-1.5 pl-2.5 pr-2 py-3 rounded-l-xl bg-emerald-950 hover:bg-emerald-900 text-white border border-r-0 border-emerald-800 shadow-lg transition cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4 text-amber-400" />
-            <span className="[writing-mode:vertical-rl] rotate-180 text-xs font-semibold tracking-wide uppercase">
-              Prévia
-            </span>
-          </button>
-        )}
 
         <div
           aria-hidden={!isPreviewOpen}
@@ -1038,6 +1400,8 @@ export function App() {
           <div
             onClick={() => {
               setIsPreviewOpen(false);
+              setIsPreviewFullscreen(false);
+              setManualZoom(0.7);
               setShareMenuOpen(false);
             }}
             className="absolute inset-0 bg-slate-950/35 backdrop-blur-[1px]"
@@ -1047,63 +1411,203 @@ export function App() {
             role="dialog"
             aria-modal="true"
             aria-label="Pré-visualização do relatório"
-            className={`fixed top-0 right-0 z-50 h-full w-full max-w-xl bg-white text-slate-900 border-l border-slate-200 shadow-2xl flex flex-col transition-transform duration-300 ease-out ${
-              isPreviewOpen ? 'translate-x-0' : 'translate-x-full'
-            }`}
+            className={`fixed top-0 right-0 z-50 h-full w-full bg-white text-slate-900 border-l border-slate-200 shadow-2xl flex flex-col transition-all duration-300 ease-out ${
+              isPreviewFullscreen ? 'max-w-none' : 'max-w-[610px]'
+            } ${isPreviewOpen ? 'translate-x-0' : 'translate-x-full'}`}
           >
-            <div className="px-4 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-emerald-800" />
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+            <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="w-4 h-4 text-emerald-800 shrink-0" />
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-700 truncate">
                   Pré-visualização
                 </span>
+                <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded-[4px] shrink-0">
+                  A4
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPreviewOpen(false);
-                  setShareMenuOpen(false);
-                }}
-                aria-label="Fechar pré-visualização"
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="inline-flex items-center bg-slate-100 border border-slate-200 rounded-[4px] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManualZoom(
+                        Math.max(0.35, Number((previewScale - 0.15).toFixed(2)))
+                      )
+                    }
+                    title="Diminuir zoom"
+                    aria-label="Diminuir zoom"
+                    className="p-1 text-slate-600 hover:text-slate-900 hover:bg-white rounded-[4px] transition cursor-pointer"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualZoom(null)}
+                    title="Ajustar à página"
+                    className="px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:text-emerald-800 tabular-nums cursor-pointer"
+                  >
+                    {Math.round(previewScale * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManualZoom(
+                        Math.min(1.5, Number((previewScale + 0.15).toFixed(2)))
+                      )
+                    }
+                    title="Aumentar zoom"
+                    aria-label="Aumentar zoom"
+                    className="p-1 text-slate-600 hover:text-slate-900 hover:bg-white rounded-[4px] transition cursor-pointer"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPreviewFullscreen((prev) => {
+                      const next = !prev;
+                      setManualZoom(next ? 1 : 0.7);
+                      return next;
+                    });
+                  }}
+                  aria-label={
+                    isPreviewFullscreen
+                      ? 'Sair da tela cheia'
+                      : 'Visualizar em tela cheia'
+                  }
+                  title={
+                    isPreviewFullscreen
+                      ? 'Sair da tela cheia'
+                      : 'Visualizar em tela cheia'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold transition cursor-pointer ${
+                    isPreviewFullscreen
+                      ? 'bg-emerald-900 border-emerald-900 text-white hover:bg-emerald-800'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-900'
+                  }`}
+                >
+                  {isPreviewFullscreen ? (
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {isPreviewFullscreen ? 'Reduzir' : 'Tela cheia'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPreviewOpen(false);
+                    setIsPreviewFullscreen(false);
+                    setManualZoom(0.7);
+                    setShareMenuOpen(false);
+                  }}
+                  aria-label="Fechar pré-visualização"
+                  className="p-1.5 rounded-[4px] text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="flex-1 p-3 sm:p-5 overflow-y-auto bg-slate-200/75">
-              <div className="bg-white shadow-md ring-1 ring-slate-300/80 rounded-xs w-full min-h-[540px] flex flex-col justify-between overflow-hidden">
-                <div className="relative w-full aspect-[896/200] overflow-hidden shrink-0 select-none pointer-events-none">
-                  <img
-                    src="/assets/aistudio/papel_timbrado_vibra_3711311a.jpeg"
-                    alt="Cabeçalho Papel Timbrado Vibra"
-                    className="absolute top-0 left-0 w-full h-auto max-w-none block"
-                  />
-                </div>
+            <div
+              ref={previewContainerRef}
+              className="flex-1 p-3 sm:p-4 overflow-auto bg-slate-200/75 flex flex-col"
+            >
+              <div
+                className="mx-auto my-auto shrink-0 relative"
+                style={{
+                  width: `${Math.round(794 * previewScale)}px`,
+                  height: `${Math.round(previewSheetHeight * previewScale)}px`,
+                }}
+              >
+                <div
+                  ref={previewSheetRef}
+                  style={{
+                    width: '794px',
+                    minHeight: '1123px',
+                    transform: `scale(${previewScale})`,
+                    transformOrigin: 'top left',
+                  }}
+                  className="relative bg-white shadow-md ring-1 ring-slate-300/80 rounded-[2px] flex flex-col justify-between overflow-hidden"
+                >
+                  {previewSheetHeight > 1130 && (
+                    <div
+                      aria-hidden="true"
+                      style={{ top: '1123px' }}
+                      className="absolute inset-x-0 z-10 border-t-2 border-dashed border-amber-500/80 pointer-events-none"
+                    >
+                      <span className="absolute right-4 -top-3 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
+                        Quebra de página (Pág. 2)
+                      </span>
+                    </div>
+                  )}
 
-                <div className="flex-1 px-6 sm:px-8 pt-1 pb-6">
-                  <pre className="whitespace-pre-wrap font-mono-report text-xs sm:text-[13px] leading-relaxed text-slate-800">
-                    {formattedOutput}
-                  </pre>
-                </div>
+                  <div className="shrink-0 select-none pointer-events-none">
+                    <div className="relative w-full">
+                      <div className="relative w-full aspect-[896/48] overflow-hidden">
+                        <img
+                          src="/assets/aistudio/papel_timbrado_vibra_3711311a.jpeg"
+                          alt="Faixa decorativa Papel Timbrado Vibra"
+                          className="absolute top-0 left-0 w-full h-auto max-w-none block"
+                        />
+                        <div className="absolute inset-y-0 left-0 w-[31%] bg-white" />
+                      </div>
+                      <div className="absolute left-[45px] top-[18px]">
+                        <img
+                          src="/assets/vibra-logo.png"
+                          alt="Vibra Energia"
+                          className="h-[32px] w-auto object-contain block"
+                        />
+                      </div>
+                    </div>
+                    <div className="mx-[45px] mt-[14px] border-b border-emerald-900/25" />
+                  </div>
 
-                <div className="relative w-full aspect-[896/90] overflow-hidden shrink-0 select-none pointer-events-none">
-                  <img
-                    src="/assets/aistudio/papel_timbrado_vibra_3711311a.jpeg"
-                    alt="Rodapé Papel Timbrado Vibra"
-                    className="absolute bottom-0 left-0 w-full h-auto max-w-none block"
-                  />
+                  <div className="flex-1 px-[45px] pt-[14px] pb-[12px]">
+                    <h3 className="text-center font-bold text-[15px] tracking-wide uppercase text-slate-900 mb-3.5">
+                      LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO
+                    </h3>
+                    <ReportSheetBody form={form} />
+                  </div>
+
+                  <div className="shrink-0 select-none pointer-events-none">
+                    <div className="mx-[45px] pt-1.5 pb-2 border-t border-emerald-900/25 flex items-center justify-between gap-2">
+                      {form.numeroRegistro ? (
+                        <p className="text-[9.5px] font-semibold uppercase tracking-wider text-emerald-900">
+                          Registro #{form.numeroRegistro}
+                        </p>
+                      ) : (
+                        <span />
+                      )}
+                      <p className="text-[9.5px] text-slate-500 whitespace-nowrap">
+                        Gerado em {new Date().toLocaleString('pt-BR')}
+                      </p>
+                    </div>
+                    <div className="relative w-full aspect-[896/60] overflow-hidden">
+                      <img
+                        src="/assets/aistudio/papel_timbrado_vibra_3711311a.jpeg"
+                        alt="Rodapé Papel Timbrado Vibra"
+                        className="absolute bottom-0 left-0 w-full h-auto max-w-none block"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="p-4 bg-white border-t border-slate-200 shrink-0">
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-3 gap-2.5 max-w-2xl mx-auto">
                 <button
                   type="button"
                   disabled={Boolean(pdfAction)}
                   onClick={() => void handleDownloadPdf()}
-                  className={`py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs disabled:opacity-70 disabled:cursor-wait ${
+                  className={`py-3 px-3 sm:px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs disabled:opacity-70 disabled:cursor-wait ${
                     pdfSavedDone
                       ? 'bg-emerald-700 text-white'
                       : 'bg-emerald-950 hover:bg-emerald-900 text-white'
@@ -1123,6 +1627,25 @@ export function App() {
                     <>
                       <Download className="w-4 h-4 shrink-0" />
                       <span>Salvar PDF</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(pdfAction)}
+                  onClick={() => void handlePrintImmediate()}
+                  className="py-3 px-3 sm:px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs bg-white hover:bg-emerald-50 text-emerald-950 border border-slate-300 hover:border-emerald-400 disabled:opacity-70 disabled:cursor-wait"
+                >
+                  {pdfAction === 'print' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0 text-emerald-800" />
+                      <span>Abrindo...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Printer className="w-4 h-4 shrink-0 text-emerald-800" />
+                      <span>Imprimir</span>
                     </>
                   )}
                 </button>
@@ -1226,6 +1749,21 @@ export function App() {
         onClose={() => setIsHistoryOpen(false)}
         onLoadFull={(report) => {
           setForm(report);
+          setShowValidationErrors(false);
+          setOpenSections({
+            turno: true,
+            efetivo: (report.ausencias?.length ?? 0) > 0,
+            pts: (report.ptsLista?.length ?? 0) > 0,
+            seguranca:
+              (report.vazamentosLista?.length ?? 0) > 0 ||
+              Boolean(report.teveVazamento),
+            frotas:
+              report.frotasForaServico.length +
+                report.frotasHibernacao.length +
+                (report.frotasLiberadas?.length ?? 0) >
+              0,
+            ocorrencias: Boolean(report.observacoesExtra.trim()),
+          });
           showFeedback(
             'success',
             `Registro ${report.numeroRegistro ? `#${report.numeroRegistro} ` : ''}carregado para edição.`
@@ -1234,6 +1772,132 @@ export function App() {
         onLoadAsNew={handleLoadAsNewBase}
         onLoadFleetsOnly={handleLoadFleetsOnly}
       />
+
+      {printModal.open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Modal de impressão do relatório"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[1px]"
+        >
+          <div
+            onClick={() => setPrintModal((prev) => ({ ...prev, open: false }))}
+            className="absolute inset-0"
+          />
+          <div className="relative w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-emerald-950 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-900 border border-emerald-700 flex items-center justify-center shrink-0">
+                  <Printer className="w-4 h-4 text-amber-400" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold leading-tight truncate">
+                    Impressão do Relatório
+                  </h2>
+                  <p className="text-xs text-emerald-200 truncate mt-0.5">
+                    {formatDateBR(form.dataTurno)} • {form.turno || 'Turno'}
+                    {form.editor?.trim() ? ` • ${form.editor.trim()}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrintModal((prev) => ({ ...prev, open: false }))}
+                aria-label="Fechar modal de impressão"
+                className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-900 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {printModal.savedOk ? (
+                <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950">
+                  <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <span>
+                    Registro
+                    {printModal.numeroRegistro ? ` #${printModal.numeroRegistro}` : ''}{' '}
+                    concluído e salvo com sucesso. Escolha abaixo como deseja imprimir ou exportar.
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                  <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <span>
+                    Não foi possível gravar no servidor agora, mas o relatório está pronto para impressão ou exportação em PDF.
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={Boolean(pdfAction)}
+                  onClick={() => void handlePrintImmediate()}
+                  className="w-full py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs bg-emerald-950 hover:bg-emerald-900 text-white disabled:opacity-70 disabled:cursor-wait"
+                >
+                  {pdfAction === 'print' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>Abrindo impressão...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Printer className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Imprimir agora</span>
+                    </>
+                  )}
+                </button>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={Boolean(pdfAction)}
+                    onClick={() => void handleDownloadPdf()}
+                    className="py-2.5 px-3 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition cursor-pointer bg-amber-400 hover:bg-amber-300 text-emerald-950 disabled:opacity-70 disabled:cursor-wait"
+                  >
+                    {pdfAction === 'save' ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        <span>Gerando...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span>Salvar PDF</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintModal((prev) => ({ ...prev, open: false }));
+                      setIsPreviewFullscreen(false);
+                      setManualZoom(0.7);
+                      setIsPreviewOpen(true);
+                    }}
+                    className="py-2.5 px-3 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition cursor-pointer bg-white hover:bg-slate-50 text-slate-800 border border-slate-300"
+                  >
+                    <Eye className="w-4 h-4 text-emerald-800 shrink-0" />
+                    <span>Pré-visualizar</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setPrintModal((prev) => ({ ...prev, open: false }))}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -167,7 +167,8 @@ export function formatJetLeakDetails(item: JetLeakItem): string {
 
 export function generateFormattedReport(
   form: ShiftReportForm,
-  mode: 'whatsapp' | 'plain'
+  mode: 'whatsapp' | 'plain',
+  options?: { includeTitle?: boolean; includeHeaderMetadata?: boolean }
 ): string {
   const b = (text: string) => (mode === 'whatsapp' ? `*${text}*` : text);
 
@@ -178,22 +179,19 @@ export function generateFormattedReport(
   const liderTurnoLt = (form.editorLt || '').trim();
   const editor = (form.editor || '').trim();
   const dataFormatada = formatDateBR(form.dataTurno) || 'Não informada';
-  const ausenciaTexto =
-    form.ausencia === 'sim'
-      ? 'SIM'
-      : form.ausencia === 'nao'
-        ? 'NÃO'
-        : 'Não informado';
+  const ausencias = form.ausencias ?? [];
+  const hasAusencias = ausencias.length > 0 || form.ausencia === 'sim';
+  const ausenciaTexto = hasAusencias ? `SIM${ausencias.length > 0 ? ` (${ausencias.length})` : ''}` : 'NÃO';
   const efetivo = (form.efetivo || '').trim();
   const pts = form.ptsEmitidas.trim() || '0';
 
   const vazamentosLista = form.vazamentosLista ?? [];
 
   const vazamentoTexto = (() => {
+    if (vazamentosLista.length > 0) {
+      return `SIM (${vazamentosLista.length})`;
+    }
     if (form.vazamentoJet === 'sim') {
-      if (vazamentosLista.length > 0) {
-        return `SIM (${vazamentosLista.length})`;
-      }
       const details: string[] = [];
       if (form.vazamentoLocal?.trim()) {
         details.push(`Local: ${form.vazamentoLocal.trim()}`);
@@ -231,7 +229,9 @@ export function generateFormattedReport(
 
   const formatFleetLines = (
     fleetItems: ShiftReportForm['frotasForaServico'],
-    emptyMessage: string
+    emptyMessage: string,
+    descLabel?: string,
+    statusLabel?: string
   ) =>
     fleetItems.length > 0
       ? fleetItems
@@ -249,8 +249,10 @@ export function generateFormattedReport(
                   : item.dataInicial?.trim()
                     ? `Início: ${formatDateBR(item.dataInicial.trim())}`
                     : `Fim: ${formatDateBR(item.dataFim!.trim())}`
-                : item.motivo;
-            const descPart = item.descricao?.trim() ? ` — ${item.descricao.trim()}` : '';
+                : `${statusLabel ? `${statusLabel}: ` : ''}${item.motivo}`;
+            const descPart = item.descricao?.trim()
+              ? ` — ${descLabel ? `${descLabel}: ` : ''}${item.descricao.trim()}`
+              : '';
             const base = `- ${b(item.prefixo)}${timePart}: ${statusPart}${descPart}`;
             const obs = item.observacoes?.trim();
             return obs ? `${base}\n  Observações: ${obs}` : base;
@@ -268,32 +270,43 @@ export function generateFormattedReport(
     'Nenhuma frota em hibernação.'
   );
 
-  const lines: string[] = [
-    b('LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO'),
-    '',
-    `${b('DATA:')} ${dataFormatada}`,
-    `${b('TURNO:')} ${turnoLabel}`,
-  ];
-
-  if (supervisao) {
-    lines.push(`${b('SUPERVISÃO:')} ${supervisao}`);
-  }
-
-  if (liderTurnoLt) {
-    lines.push(`${b('LÍDER DE TURNO (LT):')} ${liderTurnoLt}`);
-  }
-
-  if (editor) {
-    lines.push(`${b('EDITOR:')} ${editor}`);
-  }
-
-  lines.push(
-    '',
-    `${b('AUSÊNCIA:')} ${ausenciaTexto}`
+  const liberadasLines = formatFleetLines(
+    form.frotasLiberadas ?? [],
+    'Nenhuma frota liberada.',
+    'Responsável',
+    'Setor'
   );
 
-  if (form.ausencia === 'sim') {
-    const ausencias = form.ausencias ?? [];
+  const includeTitle = options?.includeTitle !== false;
+  const includeHeaderMetadata = options?.includeHeaderMetadata !== false;
+  const lines: string[] = [
+    ...(includeTitle ? [b('LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO'), ''] : []),
+  ];
+
+  if (includeHeaderMetadata) {
+    lines.push(
+      `${b('DATA:')} ${dataFormatada}`,
+      `${b('TURNO:')} ${turnoLabel}`
+    );
+
+    if (supervisao) {
+      lines.push(`${b('SUPERVISÃO:')} ${supervisao}`);
+    }
+
+    if (liderTurnoLt) {
+      lines.push(`${b('LÍDER DE TURNO (LT):')} ${liderTurnoLt}`);
+    }
+
+    if (editor) {
+      lines.push(`${b('EDITOR:')} ${editor}`);
+    }
+
+    lines.push('');
+  }
+
+  lines.push(`${b('AUSÊNCIA:')} ${ausenciaTexto}`);
+
+  if (hasAusencias) {
     if (ausencias.length > 0) {
       const absenceLines = ausencias
         .map((item) => `- ${b(item.nome)} — ${formatAbsenceReason(item)}`)
@@ -306,19 +319,15 @@ export function generateFormattedReport(
 
   const ptsLista = form.ptsLista ?? [];
   const ptsResumo =
-    form.tevePts === 'sim'
-      ? ptsLista.length > 0
-        ? `SIM (${ptsLista.length})`
-        : 'SIM'
-      : form.tevePts === 'nao'
-        ? 'NÃO'
-        : pts && pts !== '0'
-          ? pts
-          : 'Não informado';
+    ptsLista.length > 0
+      ? `SIM (${ptsLista.length})`
+      : pts && pts !== '0'
+        ? pts
+        : 'NÃO';
 
   lines.push('', `${b("PT'S (PERMISSÕES DE TRABALHO):")} ${ptsResumo}`);
 
-  if (form.tevePts === 'sim' && ptsLista.length > 0) {
+  if (ptsLista.length > 0) {
     const ptLines = ptsLista
       .map((item) => `- ${b(`PT ${item.numero}`)} — ${formatWorkPermitDetails(item)}`)
       .join('\n');
@@ -327,7 +336,7 @@ export function generateFormattedReport(
 
   lines.push(`${b('VAZAMENTO DE JET:')} ${vazamentoTexto}`);
 
-  if (form.vazamentoJet === 'sim' && vazamentosLista.length > 0) {
+  if (vazamentosLista.length > 0) {
     const leakLines = vazamentosLista
       .map((item) => {
         const base = `- ${formatJetLeakDetails(item)}`;
@@ -346,7 +355,10 @@ export function generateFormattedReport(
     foraServicoLines,
     '',
     b('OBSERVAÇÕES — FROTAS EM HIBERNAÇÃO:'),
-    hibernacaoLines
+    hibernacaoLines,
+    '',
+    b('FROTAS LIBERADAS:'),
+    liberadasLines
   );
 
   if (form.observacoesExtra.trim()) {

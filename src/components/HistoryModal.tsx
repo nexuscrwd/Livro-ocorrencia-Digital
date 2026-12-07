@@ -122,6 +122,9 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
       frotasHibernacao: Array.isArray(row.frotas_hibernacao)
         ? row.frotas_hibernacao
         : [],
+      frotasLiberadas: Array.isArray(row.frotas_liberadas)
+        ? row.frotas_liberadas
+        : [],
       observacoesExtra: row.observacoes_extra || '',
       liderServico: row.lider_servico || '',
     };
@@ -256,6 +259,10 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                         <span>
                           Hibernação:{' '}
                           <strong>{row.frotas_hibernacao?.length || 0}</strong>
+                        </span>
+                        <span>
+                          Liberado:{' '}
+                          <strong>{row.frotas_liberadas?.length || 0}</strong>
                         </span>
                       </div>
                     </div>

@@ -14,6 +14,11 @@ export interface FleetItemInput {
   id: string;
   prefixo: string;
   motivo: string;
+  dataInicial?: string;
+  dataFim?: string;
+  descricao?: string;
+  horaRegistro?: string;
+  observacoes?: string;
 }
 
 export interface ParsedReportPayload {
@@ -28,6 +33,7 @@ export interface ParsedReportPayload {
   ocorrencia_turno: string;
   frotas_fora_servico: FleetItemInput[];
   frotas_hibernacao: FleetItemInput[];
+  frotas_liberadas: FleetItemInput[];
   observacoes_extra: string;
   lider_servico: string;
   updated_at: string;
@@ -414,7 +420,21 @@ function sanitizeFleetList(input: unknown): FleetItemInput[] | null {
     if (!id || !prefixo || !motivo) {
       return null;
     }
-    sanitized.push({ id, prefixo, motivo });
+    const dataInicial = asBoundedString(record.dataInicial, 32);
+    const dataFim = asBoundedString(record.dataFim, 32);
+    const descricao = asBoundedString(record.descricao, 1000);
+    const horaRegistro = asBoundedString(record.horaRegistro, 16);
+    const observacoes = asBoundedString(record.observacoes, 1000);
+    sanitized.push({
+      id,
+      prefixo,
+      motivo,
+      ...(dataInicial ? { dataInicial } : {}),
+      ...(dataFim ? { dataFim } : {}),
+      ...(descricao ? { descricao } : {}),
+      ...(horaRegistro ? { horaRegistro } : {}),
+      ...(observacoes ? { observacoes } : {}),
+    });
   }
   return sanitized;
 }
@@ -433,7 +453,8 @@ export function parseReportPayload(body: unknown): ParsedReportPayload | null {
 
   const frotasFora = sanitizeFleetList(b.frotasForaServico);
   const frotasHib = sanitizeFleetList(b.frotasHibernacao);
-  if (!frotasFora || !frotasHib) {
+  const frotasLib = sanitizeFleetList(b.frotasLiberadas ?? []);
+  if (!frotasFora || !frotasHib || !frotasLib) {
     return null;
   }
 
@@ -449,6 +470,7 @@ export function parseReportPayload(body: unknown): ParsedReportPayload | null {
     ocorrencia_turno: asBoundedString(b.ocorrenciaTurno, 4000),
     frotas_fora_servico: frotasFora,
     frotas_hibernacao: frotasHib,
+    frotas_liberadas: frotasLib,
     observacoes_extra: asBoundedString(b.observacoesExtra, 2000),
     lider_servico: asBoundedString(b.liderServico, 200),
     updated_at: new Date().toISOString(),
@@ -646,11 +668,26 @@ export async function handleCreateReport(
     return { status: 400, body: { error: 'Dados do relatório inválidos.' } };
   }
 
-  const { data, error } = await admin.client
+  let { data, error } = await admin.client
     .from('shift_reports')
     .insert(payload)
     .select()
     .single();
+
+  if (
+    error &&
+    payload.frotas_liberadas.length === 0 &&
+    error.message.toLowerCase().includes('frotas_liberadas')
+  ) {
+    const { frotas_liberadas: _omit, ...legacyPayload } = payload;
+    const retry = await admin.client
+      .from('shift_reports')
+      .insert(legacyPayload)
+      .select()
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     return { status: 500, body: { error: mapSchemaError(error.message) } };
@@ -677,15 +714,31 @@ export async function handleUpdateReport(
     return { status: 400, body: { error: 'Dados do relatório inválidos.' } };
   }
 
-  const { data, error } = await admin.client
+  let { data, error } = await admin.client
     .from('shift_reports')
     .update(payload)
     .eq('id', id)
     .select()
     .maybeSingle();
 
+  if (
+    error &&
+    payload.frotas_liberadas.length === 0 &&
+    error.message.toLowerCase().includes('frotas_liberadas')
+  ) {
+    const { frotas_liberadas: _omit, ...legacyPayload } = payload;
+    const retry = await admin.client
+      .from('shift_reports')
+      .update(legacyPayload)
+      .eq('id', id)
+      .select()
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (error) {
-    return { status: 500, body: { error: error.message } };
+    return { status: 500, body: { error: mapSchemaError(error.message) } };
   }
 
   if (!data) {

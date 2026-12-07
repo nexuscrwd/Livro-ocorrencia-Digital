@@ -14,14 +14,20 @@ import { DatePickerField } from './DatePickerField';
 
 interface FleetListManagerProps {
   title: string;
-  badgeColor: 'amber' | 'sky';
+  badgeColor: 'amber' | 'sky' | 'emerald';
   items: FleetItem[];
   onChange: (updated: FleetItem[]) => void;
   defaultReason?: string;
   quickReasons?: string[];
   reasonOptions?: string[];
   prefixPlaceholder?: string;
+  prefixMask?: 'srv-1234';
+  reasonLabel?: string;
   reasonPlaceholder?: string;
+  descriptionLabel?: string;
+  descriptionPlaceholder?: string;
+  descriptionMaxLength?: number;
+  showObservations?: boolean;
   showRegistrationTime?: boolean;
   useDateRange?: boolean;
   formId?: string;
@@ -36,7 +42,13 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
   quickReasons = [],
   reasonOptions = [],
   prefixPlaceholder = 'Ex: 2131',
+  prefixMask,
+  reasonLabel = 'Motivo',
   reasonPlaceholder = 'Motivo / Status...',
+  descriptionLabel = 'Descrição',
+  descriptionPlaceholder = 'Descreva o problema ou detalhe...',
+  descriptionMaxLength,
+  showObservations = false,
   showRegistrationTime = false,
   useDateRange = false,
   formId,
@@ -49,6 +61,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
   const [dataInicial, setDataInicial] = useState('');
   const [dataFim, setDataFim] = useState('');
   const [descricao, setDescricao] = useState('');
+  const [observacoes, setObservacoes] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editPrefixo, setEditPrefixo] = useState('');
@@ -57,6 +70,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
   const [editDataInicial, setEditDataInicial] = useState('');
   const [editDataFim, setEditDataFim] = useState('');
   const [editDescricao, setEditDescricao] = useState('');
+  const [editObservacoes, setEditObservacoes] = useState('');
   const timeInputRef = useRef<HTMLInputElement | null>(null);
 
   const openNativePicker = (input: HTMLInputElement | null) => {
@@ -85,6 +99,35 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
     return 'Em hibernação';
   };
 
+  const formatPrefixValue = (raw: string): string => {
+    if (!prefixMask) return raw;
+    const upper = raw.toUpperCase();
+    let letters = '';
+    let digits = '';
+    let inDigits = false;
+
+    for (const ch of upper) {
+      if (!inDigits && letters.length < 3 && /[A-Z]/.test(ch)) {
+        letters += ch;
+      } else if (/[0-9]/.test(ch)) {
+        inDigits = true;
+        if (letters.length === 3 && digits.length < 4) {
+          digits += ch;
+        }
+      } else if (ch === '-' && letters.length === 3) {
+        inDigits = true;
+      }
+    }
+
+    if (digits.length > 0) {
+      return `${letters}-${digits}`.slice(0, 8);
+    }
+    if (letters.length === 3 && upper.endsWith('-')) {
+      return `${letters}-`;
+    }
+    return letters;
+  };
+
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanPrefix = prefixo.trim();
@@ -101,6 +144,9 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
         ...(showRegistrationTime && descricao.trim()
           ? { descricao: descricao.trim() }
           : {}),
+        ...(showObservations && observacoes.trim()
+          ? { observacoes: observacoes.trim() }
+          : {}),
       };
 
       onChange([...items, newItem]);
@@ -109,6 +155,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
       setDataInicial('');
       setDataFim('');
       setDescricao('');
+      setObservacoes('');
       setShowAddForm(false);
       return;
     }
@@ -130,6 +177,9 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
       ...(showRegistrationTime && descricao.trim()
         ? { descricao: descricao.trim() }
         : {}),
+      ...(showObservations && observacoes.trim()
+        ? { observacoes: observacoes.trim() }
+        : {}),
       ...(showRegistrationTime && horaRegistro.trim()
         ? { horaRegistro: horaRegistro.trim() }
         : {}),
@@ -140,6 +190,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
     setHoraRegistro('');
     setMotivo(defaultReason);
     setDescricao('');
+    setObservacoes('');
     setShowAddForm(false);
   };
 
@@ -155,6 +206,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
     setEditDataInicial(item.dataInicial ?? '');
     setEditDataFim(item.dataFim ?? '');
     setEditDescricao(item.descricao ?? '');
+    setEditObservacoes(item.observacoes ?? '');
   };
 
   const saveEdit = (id: string) => {
@@ -171,6 +223,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                 dataInicial: editDataInicial.trim(),
                 dataFim: editDataFim.trim() || undefined,
                 descricao: showRegistrationTime ? editDescricao.trim() : item.descricao,
+                observacoes: showObservations ? editObservacoes.trim() || undefined : item.observacoes,
                 horaRegistro: undefined,
               }
             : item
@@ -196,6 +249,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
               prefixo: editPrefixo.trim(),
               motivo: formattedReason,
               descricao: showRegistrationTime ? editDescricao.trim() : item.descricao,
+              observacoes: showObservations ? editObservacoes.trim() || undefined : item.observacoes,
               horaRegistro: showRegistrationTime ? editHoraRegistro.trim() : item.horaRegistro,
             }
           : item
@@ -207,16 +261,23 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
   const badgeStyle =
     badgeColor === 'amber'
       ? 'bg-amber-100 text-amber-800 border-amber-200'
-      : 'bg-sky-100 text-sky-800 border-sky-200';
+      : badgeColor === 'emerald'
+        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+        : 'bg-sky-100 text-sky-800 border-sky-200';
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <span className="text-sm font-semibold text-slate-800">{title}</span>
         <span
-          className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${badgeStyle}`}
+          className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-[4px] border ${badgeStyle}`}
         >
-          {items.length} {items.length === 1 ? 'veículo' : 'veículos'}
+          <span className="text-base sm:text-lg font-bold leading-none tabular-nums">
+            {items.length}
+          </span>
+          <span className="text-xs font-semibold">
+            {items.length === 1 ? 'veículo' : 'veículos'}
+          </span>
         </span>
       </div>
 
@@ -240,12 +301,17 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                   </>
                 ) : (
                   <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
-                    Motivo
+                    {reasonLabel}
                   </th>
                 )}
                 <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
-                  Descrição
+                  {descriptionLabel}
                 </th>
+                {showObservations && (
+                  <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                    Observação
+                  </th>
+                )}
                 <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
                   {useDateRange ? 'Período' : 'HR. REG.'}
                 </th>
@@ -255,110 +321,220 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
             <tbody className="bg-white divide-y divide-slate-200">
               {items.map((item) => {
                 if (editingId === item.id) {
+                  const isSaveDisabled = useDateRange
+                    ? !editPrefixo.trim() || !editDataInicial.trim() || editPeriod.isInvalid
+                    : !editPrefixo.trim() || !editMotivo.trim();
+
                   return (
                     <tr key={item.id}>
-                      <td colSpan={useDateRange ? 6 : 5} className="p-3">
-                        <div className="space-y-2">
-                          <div className="flex flex-col sm:flex-row sm:items-start gap-2">
-                            <input
-                              type="text"
-                              value={editPrefixo}
-                              onChange={(e) => setEditPrefixo(e.target.value)}
-                              placeholder="Frota nº"
-                              className="w-full sm:w-24 px-2.5 py-1.5 text-xs font-mono-report font-semibold border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                            />
-                            {useDateRange ? (
-                              <>
-                                <input
-                                  type="date"
-                                  value={editDataInicial}
-                                  onChange={(e) => setEditDataInicial(e.target.value)}
-                                  aria-label="Data Inicial"
-                                  className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                                />
-                                <input
-                                  type="date"
-                                  value={editDataFim}
-                                  min={editDataInicial || undefined}
-                                  onChange={(e) => setEditDataFim(e.target.value)}
-                                  aria-label="Data Fim"
-                                  className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                                />
-                              </>
-                            ) : reasonOptions.length > 0 ? (
-                              <select
-                                value={editMotivo}
-                                onChange={(e) => setEditMotivo(e.target.value)}
-                                className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                              >
-                                <option value="">Selecione</option>
-                                {reasonOptions.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                                {editMotivo && !reasonOptions.includes(editMotivo) && (
-                                  <option value={editMotivo}>{editMotivo}</option>
-                                )}
-                              </select>
-                            ) : (
+                      <td
+                        colSpan={useDateRange ? 6 : showObservations ? 6 : 5}
+                        className="p-3.5 bg-emerald-50/45 border-y border-emerald-200"
+                      >
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                            <div className="sm:col-span-3 min-w-0">
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Frota nº
+                              </label>
                               <input
                                 type="text"
-                                value={editMotivo}
-                                onChange={(e) => setEditMotivo(e.target.value)}
-                                placeholder="Motivo"
-                                className="w-full sm:w-36 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                              />
-                            )}
-                            <textarea
-                              rows={Math.max(1, editDescricao.split('\n').length)}
-                              value={editDescricao}
-                              onChange={(e) => setEditDescricao(e.target.value)}
-                              placeholder="Descrição"
-                              className="block flex-1 w-full px-2.5 py-1.5 text-xs leading-4 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none [field-sizing:content]"
-                            />
-                            {useDateRange ? (
-                              <input
-                                type="text"
-                                readOnly
-                                value={editPeriod.label || '—'}
-                                aria-label="Período"
-                                className={`w-full sm:w-28 px-2.5 py-1.5 text-xs border rounded-md bg-slate-100 focus:outline-none ${
-                                  editPeriod.isInvalid
-                                    ? 'border-red-300 text-red-600 font-medium'
-                                    : 'border-slate-200 text-slate-700 font-medium'
+                                value={editPrefixo}
+                                maxLength={prefixMask ? 8 : undefined}
+                                onChange={(e) => setEditPrefixo(formatPrefixValue(e.target.value))}
+                                placeholder={prefixMask ? prefixPlaceholder : 'Frota nº'}
+                                className={`w-full px-2.5 py-1.5 text-xs font-mono-report font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                                  prefixMask ? 'uppercase' : ''
                                 }`}
                               />
+                            </div>
+
+                            {useDateRange ? (
+                              <>
+                                <div className="sm:col-span-3 min-w-0">
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Data Inicial
+                                  </label>
+                                  <input
+                                    type="date"
+                                    value={editDataInicial}
+                                    onChange={(e) => {
+                                      const nextStart = e.target.value;
+                                      setEditDataInicial(nextStart);
+                                      if (editDataFim && nextStart && editDataFim < nextStart) {
+                                        setEditDataFim('');
+                                      }
+                                    }}
+                                    aria-label="Data Inicial"
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                  />
+                                </div>
+                                <div className="sm:col-span-3 min-w-0">
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Data Fim
+                                  </label>
+                                  <input
+                                    type="date"
+                                    value={editDataFim}
+                                    min={editDataInicial || undefined}
+                                    onChange={(e) => setEditDataFim(e.target.value)}
+                                    aria-label="Data Fim"
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                  />
+                                </div>
+                                <div className="sm:col-span-3 min-w-0">
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Período
+                                  </label>
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={editPeriod.label || '—'}
+                                    aria-label="Período"
+                                    className={`w-full px-2.5 py-1.5 text-xs border rounded-lg bg-slate-100 focus:outline-none ${
+                                      editPeriod.isInvalid
+                                        ? 'border-red-300 text-red-600 font-medium'
+                                        : 'border-slate-200 text-slate-700 font-medium'
+                                    }`}
+                                  />
+                                </div>
+                              </>
                             ) : (
-                              <input
-                                type="time"
-                                value={editHoraRegistro}
-                                onChange={(e) => setEditHoraRegistro(e.target.value)}
-                                aria-label="HR. REG."
-                                className="w-full sm:w-28 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                              />
+                              <>
+                                <div
+                                  className={
+                                    showObservations ? 'sm:col-span-3 min-w-0' : 'sm:col-span-6 min-w-0'
+                                  }
+                                >
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    {reasonLabel}
+                                  </label>
+                                  {reasonOptions.length > 0 ? (
+                                    <div className="relative">
+                                      <select
+                                        value={editMotivo}
+                                        onChange={(e) => setEditMotivo(e.target.value)}
+                                        className="w-full appearance-none pl-2.5 pr-7 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer"
+                                      >
+                                        <option value="">Selecione</option>
+                                        {reasonOptions.map((opt) => (
+                                          <option key={opt} value={opt}>
+                                            {opt}
+                                          </option>
+                                        ))}
+                                        {editMotivo && !reasonOptions.includes(editMotivo) && (
+                                          <option value={editMotivo}>{editMotivo}</option>
+                                        )}
+                                      </select>
+                                      <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                                    </div>
+                                  ) : (
+                                    <input
+                                      type="text"
+                                      value={editMotivo}
+                                      onChange={(e) => setEditMotivo(e.target.value)}
+                                      placeholder={reasonLabel}
+                                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                    />
+                                  )}
+                                </div>
+
+                                {showObservations && (
+                                  <div className="sm:col-span-3 min-w-0">
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      {descriptionLabel}
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={editDescricao}
+                                      maxLength={descriptionMaxLength}
+                                      onChange={(e) =>
+                                        setEditDescricao(
+                                          descriptionMaxLength
+                                            ? e.target.value
+                                                .replace(/[\r\n]+/g, '')
+                                                .slice(0, descriptionMaxLength)
+                                            : e.target.value
+                                        )
+                                      }
+                                      placeholder={descriptionPlaceholder || descriptionLabel}
+                                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                    />
+                                  </div>
+                                )}
+
+                                <div className="sm:col-span-3 min-w-0">
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    HR. REG.
+                                  </label>
+                                  <input
+                                    type="time"
+                                    value={editHoraRegistro}
+                                    onChange={(e) => setEditHoraRegistro(e.target.value)}
+                                    aria-label="HR. REG."
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                  />
+                                </div>
+                              </>
                             )}
                           </div>
 
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => saveEdit(item.id)}
-                              disabled={useDateRange && editPeriod.isInvalid}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed rounded transition cursor-pointer"
-                              title="Salvar edição"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              Salvar
-                            </button>
+                          {showObservations ? (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Observação
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={editObservacoes}
+                                onChange={(e) => setEditObservacoes(e.target.value)}
+                                placeholder="Observação"
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+                          ) : (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                {descriptionLabel}
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={editDescricao}
+                                maxLength={descriptionMaxLength}
+                                onChange={(e) =>
+                                  setEditDescricao(
+                                    descriptionMaxLength
+                                      ? e.target.value
+                                          .replace(/[\r\n]+/g, '')
+                                          .slice(0, descriptionMaxLength)
+                                      : e.target.value
+                                  )
+                                }
+                                placeholder={descriptionPlaceholder || descriptionLabel}
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
                               onClick={() => setEditingId(null)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200 rounded transition cursor-pointer"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition cursor-pointer"
                               title="Cancelar"
                             >
                               <X className="w-3.5 h-3.5" />
                               Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => saveEdit(item.id)}
+                              disabled={isSaveDisabled}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
+                              title="Salvar edição"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Salvar
                             </button>
                           </div>
                         </div>
@@ -401,6 +577,11 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                     <td className="py-2.5 px-3 text-slate-700 whitespace-pre-wrap break-words">
                       {item.descricao || <span className="text-slate-400">—</span>}
                     </td>
+                    {showObservations && (
+                      <td className="py-2.5 px-3 text-slate-700 whitespace-pre-wrap break-words">
+                        {item.observacoes || <span className="text-slate-400">—</span>}
+                      </td>
+                    )}
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       {useDateRange ? (
                         itemPeriod?.label && !itemPeriod.isInvalid ? (
@@ -525,16 +706,29 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
           className="p-3.5 rounded-xl bg-slate-50 border border-slate-200"
         >
           <div className="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap sm:items-start gap-2">
-            <div className={useDateRange ? 'w-full sm:w-24 shrink-0' : 'w-full sm:w-28 shrink-0'}>
+            <div
+              className={
+                prefixMask
+                  ? 'w-auto shrink-0'
+                  : useDateRange
+                    ? 'w-full sm:w-24 shrink-0'
+                    : 'w-full sm:w-28 shrink-0'
+              }
+            >
               <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
                 Frota nº
               </label>
               <input
                 type="text"
                 value={prefixo}
-                onChange={(e) => setPrefixo(e.target.value)}
+                maxLength={prefixMask ? 8 : undefined}
+                onChange={(e) => setPrefixo(formatPrefixValue(e.target.value))}
                 placeholder={prefixPlaceholder}
-                className="w-full px-3 py-2 text-sm font-mono-report font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className={`px-3 py-2 text-sm font-mono-report font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                  prefixMask
+                    ? 'h-[38px] w-[100px] uppercase placeholder:normal-case'
+                    : 'w-full'
+                }`}
               />
             </div>
 
@@ -579,7 +773,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                 }
               >
                 <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
-                  Motivo
+                  {reasonLabel}
                 </label>
                 {reasonOptions.length > 0 ? (
                   <div className="relative inline-block w-full sm:w-auto">
@@ -611,18 +805,41 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
               </div>
             )}
 
-            <div className="flex-1 min-w-0">
-              <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
-                Descrição
-              </label>
-              <textarea
-                rows={Math.max(1, descricao.split('\n').length)}
-                value={descricao}
-                onChange={(e) => setDescricao(e.target.value)}
-                placeholder="Descreva o problema ou detalhe..."
-                className="block w-full min-h-[38px] px-3 py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none [field-sizing:content]"
-              />
-            </div>
+            {showObservations && (
+              <div
+                className={
+                  descriptionMaxLength
+                    ? 'w-[126px] max-w-full shrink-0'
+                    : 'flex-1 min-w-0'
+                }
+              >
+                <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                  {descriptionLabel}
+                </label>
+                <textarea
+                  rows={
+                    descriptionMaxLength ? 1 : Math.max(1, descricao.split('\n').length)
+                  }
+                  value={descricao}
+                  maxLength={descriptionMaxLength}
+                  onChange={(e) =>
+                    setDescricao(
+                      descriptionMaxLength
+                        ? e.target.value
+                            .replace(/[\r\n]+/g, '')
+                            .slice(0, descriptionMaxLength)
+                        : e.target.value
+                    )
+                  }
+                  placeholder={descriptionPlaceholder || undefined}
+                  className={`block w-full min-h-[38px] py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none ${
+                    descriptionMaxLength
+                      ? 'px-2.5 overflow-hidden whitespace-nowrap'
+                      : 'px-3 [field-sizing:content]'
+                  }`}
+                />
+              </div>
+            )}
 
             {useDateRange ? (
               <div className="w-full sm:w-28 shrink-0">
@@ -668,6 +885,57 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
               </div>
             )}
 
+            {!showObservations && (
+              <div
+                className={
+                  descriptionMaxLength
+                    ? 'w-[126px] max-w-full shrink-0'
+                    : 'w-full sm:flex-1 sm:min-w-[160px]'
+                }
+              >
+                <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                  {descriptionLabel}
+                </label>
+                <textarea
+                  rows={
+                    descriptionMaxLength ? 1 : Math.max(1, descricao.split('\n').length)
+                  }
+                  value={descricao}
+                  maxLength={descriptionMaxLength}
+                  onChange={(e) =>
+                    setDescricao(
+                      descriptionMaxLength
+                        ? e.target.value
+                            .replace(/[\r\n]+/g, '')
+                            .slice(0, descriptionMaxLength)
+                        : e.target.value
+                    )
+                  }
+                  placeholder={descriptionPlaceholder || undefined}
+                  className={`block w-full min-h-[38px] py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none ${
+                    descriptionMaxLength
+                      ? 'px-2.5 overflow-hidden whitespace-nowrap'
+                      : 'px-3 [field-sizing:content]'
+                  }`}
+                />
+              </div>
+            )}
+
+            {showObservations && (
+              <div className="w-full sm:flex-1 sm:min-w-[160px]">
+                <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                  Observação
+                </label>
+                <textarea
+                  rows={Math.max(1, observacoes.split('\n').length)}
+                  value={observacoes}
+                  onChange={(e) => setObservacoes(e.target.value)}
+                  placeholder="Observações"
+                  className="block w-full min-h-[38px] px-3 py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none [field-sizing:content]"
+                />
+              </div>
+            )}
+
             <div className="w-full sm:w-auto shrink-0">
               <span
                 className="hidden sm:block text-xs font-semibold mb-1 select-none invisible"
@@ -698,6 +966,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                     setDataInicial('');
                     setDataFim('');
                     setDescricao('');
+                    setObservacoes('');
                   }}
                   aria-label="Fechar formulário"
                   title="Fechar"

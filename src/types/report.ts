@@ -75,6 +75,7 @@ export interface ShiftReportForm {
   ocorrenciaTurno: string;
   frotasForaServico: FleetItem[];
   frotasHibernacao: FleetItem[];
+  frotasLiberadas: FleetItem[];
   observacoesExtra: string;
   liderServico: string;
 }
@@ -95,6 +96,7 @@ export interface ShiftReportDBRow {
   ocorrencia_turno: string;
   frotas_fora_servico: FleetItem[];
   frotas_hibernacao: FleetItem[];
+  frotas_liberadas?: FleetItem[];
   observacoes_extra: string;
   lider_servico: string;
 }
